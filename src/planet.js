@@ -120,7 +120,7 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
       outElev = inland;
 
       const t = Math.pow(inland, 0.85);
-      const m = 0.5 + 0.5 * fbm(moistN, x * 1.55, y * 1.55, z * 1.55, 4);
+      const m = 0.5 + 0.5 * fbm(moistN, x * 1.05, y * 1.05, z * 1.05, 3);
       const lat = Math.abs(y);
       const tempC = 1 - Math.pow(lat, 1.8) - inland * 0.32 + (m - 0.5) * 0.22;
 
@@ -129,11 +129,11 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
       c = mix(c, pal.rockRgb, smoothstep(0.55, 0.92, t) * 0.9);
 
       // Coastline sand
-      const beach = 1 - smoothstep(0.0, 0.022, inland);
-      c = mix(c, pal.sandRgb, beach * 0.55);
+      const beach = 1 - smoothstep(0.0, 0.015, inland);
+      c = mix(c, pal.sandRgb, beach * 0.42);
 
       // Granular variation so continents never look like flat paint
-      const grain = 0.95 + 0.09 * fbm(iceN, x * 22, y * 22, z * 22, 3);
+      const grain = 0.97 + 0.05 * fbm(iceN, x * 11, y * 11, z * 11, 3);
       c = [c[0] * grain, c[1] * grain, c[2] * grain];
 
       // Snow line and ice caps

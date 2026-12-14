@@ -121,7 +121,7 @@ void main() {
 
   // cities glow on the night side, only on land
   float land = smoothstep(0.002, 0.03, vElev);
-  float night = 1.0 - terminator;
+  float night = 1.0 - smoothstep(-0.03, 0.03, ndl);
   float region = smoothstep(0.46, 0.78, fbm3(vWorld * 4.5));
   float dots = smoothstep(0.74, 0.95, vnoise(vWorld * 90.0));
   float coast = smoothstep(0.02, 0.18, vElev);
