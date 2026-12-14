@@ -1,0 +1,164 @@
+# Planet Forge
+
+**A free, open-source procedural planet generator that runs entirely in your browser.**  
+One seed in, a whole world out — oceans, continents, snow lines, rings, moons and city lights on the night side.
+
+<p align="center">
+  <img src="assets/banner.svg" alt="Planet Forge" width="880">
+</p>
+
+<p align="center">
+  <a href="https://ai-zh.github.io/planet-forge/"><img alt="Live demo" src="https://img.shields.io/badge/live_demo-open_in_browser-7cc9ff?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-brightgreen">
+  <img alt="WebGL 2" src="https://img.shields.io/badge/WebGL-2.0-orange">
+  <img alt="languages" src="https://img.shields.io/badge/i18n-10_languages-blueviolet">
+  <img alt="no build step" src="https://img.shields.io/badge/build-none-lightgrey">
+</p>
+
+<p align="center"><b><a href="https://ai-zh.github.io/planet-forge/">Open Planet Forge →</a></b><br>
+<sub>no install · no sign-up · no API key · runs on your phone</sub></p>
+
+---
+
+## Why it exists
+
+Most "planet generators" are either heavy Unity projects, paid SaaS toys, or a shader demo with one slider.
+Planet Forge tries to be the fun middle ground: **a complete little world-building toy in ~2,000 lines of vanilla JavaScript**, with zero dependencies, no build step and no backend.
+
+Everything is deterministic. The same seed produces the same planet, forever, on any device — so every world is a link you can share.
+
+```
+https://ai-zh.github.io/planet-forge/#seed=quiet-atlas-750&pal=terra&water=52&relief=58&clouds=42&sun=122
+```
+
+Paste that anywhere and the recipient sees *this* world, not a random one.
+
+## What you can do
+
+- 🌍 **Forge a world** from a seed like `quiet-atlas-750` — continents, coastlines, mountain ranges, deserts, forests, polar caps.
+- 🎛️ **Shape it live** — oceans, relief, continent scale, cloud cover, atmosphere, sunlight angle.
+- 🪐 **Dress it up** — rings, up to two moons, drifting clouds, an atmospheric halo, city lights that appear on the dark side.
+- 🎨 **Eight world types** — Terra, Verdant, Arid, Cryo, Ember, Nebula, Pelagic, Toxic.
+- 🔗 **Share the exact world** — the URL contains the seed and every slider. Send a link, get the same planet back.
+- 📸 **Export** a 2× PNG screenshot, or a `.glb` mesh you can drop into Blender / three.js / Unity.
+- 🖼️ **Explore mode** — a wall of 12 random worlds; click one and it becomes yours.
+- 🗣️ **Ten languages** — auto-detected from the browser, switchable at any time, remembered locally.
+- ⌨️ **Keyboard-first** — `Space` for a new world, `H` for a clean view, `1`–`8` to switch world types.
+
+## Quick start
+
+Planet Forge is a plain static site — no npm install, no bundler.
+
+```bash
+git clone https://github.com/AI-ZH/planet-forge.git
+cd planet-forge
+
+# any static file server works, for example:
+python3 -m http.server 8080
+# then open http://localhost:8080
+```
+
+> Opening `index.html` directly from disk will not work: browsers block ES modules over `file://`. Any local server (or GitHub Pages) is enough.
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Orbit | Drag (mouse / one finger) |
+| Zoom | Scroll wheel / pinch |
+| New world | `Space` |
+| Hide / show interface | `H` (or the ☰ button) |
+| Explore random worlds | `G` |
+| Save a PNG | `S` |
+| Switch world type | `1` … `8` |
+| Close overlays | `Esc` |
+
+## Shareable links
+
+Every setting lives in the URL hash, so a link *is* a planet:
+
+```
+https://ai-zh.github.io/planet-forge/#seed=quiet-atlas-750&pal=terra&water=52&relief=58&cont=48&clouds=42&air=55&sun=122&lang=en
+```
+
+| Parameter | Meaning | Range |
+| --- | --- | --- |
+| `seed` | Any string; drives all randomness | free text |
+| `pal` | World type id | `terra`, `verdant`, `arid`, `cryo`, `ember`, `nebula`, `pelagic`, `toxic` |
+| `water` | Sea level | `0`–`100` |
+| `relief` | Mountain height | `0`–`100` |
+| `cont` | Continent scale (lower = bigger landmasses) | `0`–`100` |
+| `clouds` | Cloud coverage | `0`–`100` |
+| `air` | Atmosphere thickness | `0`–`100` |
+| `sun` | Sun azimuth | `0`–`360` |
+| `lang` | UI language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `pt`, `fr`, `de`, `ru` |
+| `view` | `gallery`, `panel` or `cinema` (clean shot) | — |
+
+Handy extras: `#seed=...&view=cinema` hides all UI for wallpapers, and the app ships a deterministic **world of the day** so everyone sees the same planet on the same date.
+
+## How it works
+
+No textures, no assets, no pre-baked meshes — every pixel is generated at runtime.
+
+1. **Icosphere.** An icosahedron is subdivided 6 times with a midpoint cache: 40,962 vertices, 81,920 triangles, no UV seams. Small screens use level 5 for speed.
+2. **Seeded noise.** A 32-bit hash of the seed string seeds both a `mulberry32` PRNG and a 3D simplex noise field, so the whole world is a pure function of the seed.
+3. **Continents.** Domain-warped fBm produces coastlines that do not look like plain noise blobs; a `tanh` curve sharpens the contrast between land and ocean basins.
+4. **Mountains.** Ridged multifractal noise, masked to the interior of continents, adds ranges and peaks; steep slopes get tinted toward bare rock as a cheap erosion cue.
+5. **Biomes.** Colour comes from latitude (temperature), a separate moisture field, elevation and slope — wet lowlands turn green, dry belts turn to sand, peaks pick up snow, the poles freeze over.
+6. **Shading.** Hand-written GLSL ES 3.00 passes for terrain (Lambert + sky ambient + night-side city lights), ocean (Fresnel + sun glint), clouds (animated 3D fBm on a shell), atmosphere (Fresnel glow, back faces, additive), rings (banded alpha), and a point-sprite star field.
+7. **No post-processing.** Everything is drawn into one canvas with depth sorting, which is why it also runs on a phone.
+
+A planet is built in roughly **150 ms** on a laptop; the exported GLB is about **2.4 MB**.
+
+### Project layout
+
+```
+index.html          # markup + a11y labels
+styles.css          # all styling, no framework
+src/main.js         # state, URL sync, input, UI wiring
+src/planet.js       # geometry + biome generation
+src/palettes.js     # the eight worlds
+src/noise.js        # PRNG, simplex noise, fBm, ridged noise
+src/icosphere.js    # subdivided icosphere + UV sphere
+src/renderer.js     # WebGL2 passes, camera, capture
+src/shaders.js      # GLSL sources
+src/gl.js           # tiny program / mesh helpers
+src/i18n.js         # 10 languages
+src/seeds.js        # mnemonic seeds + world of the day
+src/export.js       # PNG + hand-written GLB exporter
+```
+
+## Languages
+
+The interface ships in **English, 简体中文, 繁體中文, 日本語, 한국어, Español, Português, Français, Deutsch and Русский**, picked automatically from your browser and remembered locally.
+Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull requests welcome.
+
+## Honest limitations
+
+- Rings do not cast shadows on the planet, and moons do not eclipse anything.
+- The ocean is a smooth shell: no waves, no bathymetry.
+- City lights are decorative — nothing is actually simulated.
+- `WebGL2` is required; very old browsers get a friendly message instead of a planet.
+
+## Ideas / roadmap
+
+- [ ] Save the full planet settings as a small `.json` world file
+- [ ] Animated "planet birth" transition when a new seed is forged
+- [ ] Optional axial tilt / orbit control for ringed worlds
+- [ ] Screenshot mode with a subtle depth-of-field pass
+- [ ] More world types (gas giants without a surface?)
+- [ ] `prefers-reduced-motion` polish
+
+## Contributing
+
+Issues and pull requests are welcome. Keep the project dependency-free: plain HTML/CSS/JS, no build step, no bundler, no framework. If you add a feature, make sure a seed still reproduces the same planet.
+
+## License
+
+[MIT](LICENSE) © 2026 ZiHao Wu
+
+If you forge something you like, a ⭐ helps other people find the project.
