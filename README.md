@@ -54,9 +54,9 @@ Paste that anywhere and the recipient sees *this* world, not a random one.
 - 🗣️ **Ten languages** — auto-detected from the browser, switchable at any time, remembered locally.
 - ⌨️ **Keyboard-first** — `Space` for a new world, `H` for a clean view, `1`–`8` to switch world types.
 
-| Explore mode — fourteen worlds, one click each | On a phone, everything still fits |
+| Explore mode — a wall of random worlds, one click each | On a phone, everything still fits |
 | --- | --- |
-| <img src="assets/gallery.png" alt="Explore mode: a wall of random worlds" width="620"> | <img src="assets/mobile.png" alt="Planet Forge on a phone" width="200"> |
+| <img src="assets/worlds.png" alt="Explore mode: a wall of random worlds" width="620"> | <img src="assets/mobile.png" alt="Planet Forge on a phone" width="200"> |
 
 
 ## Quick start
