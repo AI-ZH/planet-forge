@@ -22,6 +22,11 @@ One seed in, a whole world out — oceans, continents, snow lines, rings, moons 
 <p align="center"><b><a href="https://ai-zh.github.io/planet-forge/">Open Planet Forge →</a></b><br>
 <sub>no install · no sign-up · no API key · runs on your phone</sub></p>
 
+<p align="center">
+  <img src="assets/hero.png" alt="A ringed world forged from the seed quiet-atlas-750" width="100%">
+</p>
+
+
 ---
 
 ## Why it exists
@@ -48,6 +53,11 @@ Paste that anywhere and the recipient sees *this* world, not a random one.
 - 🖼️ **Explore mode** — a wall of 12 random worlds; click one and it becomes yours.
 - 🗣️ **Ten languages** — auto-detected from the browser, switchable at any time, remembered locally.
 - ⌨️ **Keyboard-first** — `Space` for a new world, `H` for a clean view, `1`–`8` to switch world types.
+
+| Explore mode — fourteen worlds, one click each | On a phone, everything still fits |
+| --- | --- |
+| <img src="assets/gallery.png" alt="Explore mode: a wall of random worlds" width="620"> | <img src="assets/mobile.png" alt="Planet Forge on a phone" width="200"> |
+
 
 ## Quick start
 
