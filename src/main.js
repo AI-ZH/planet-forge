@@ -88,8 +88,9 @@ function scheduleRebuild(delay = 130) {
 }
 
 function updateStats(stats) {
-  $('#stat-land').textContent = `${Math.round(stats.landFraction * 100)}%`;
-  $('#stat-peak').textContent = `${stats.peakKm.toLocaleString()} km`;
+  const gas = currentWorld?.planet?.style === 'gas';
+  $('#stat-land').textContent = gas ? '—' : `${Math.round(stats.landFraction * 100)}%`;
+  $('#stat-peak').textContent = gas ? '—' : `${stats.peakKm.toLocaleString()} km`;
   $('#stat-tris').textContent = stats.triangles.toLocaleString();
 }
 
@@ -318,6 +319,19 @@ $('#btn-collapse').addEventListener('click', () => {
   app.classList.add('ui-hidden');
 });
 
+// The sun icon next to the seed re-aims the light (and its slider) at a fresh
+// random angle — a cheap way to make the same world read completely differently.
+$('#btn-sun').addEventListener('click', () => {
+  const angle = Math.floor(Math.random() * 360);
+  state.sliders.sun = angle;
+  const input = $('#sun');
+  input.value = angle;
+  paintSlider(input);
+  renderer.sunAzimuth = (angle / 360) * Math.PI * 2;
+  syncUrl();
+  toast(t('randomSun'));
+});
+
 canvas.addEventListener('click', (e) => {
   // Any click brings the interface back after it was hidden.
   if (app.classList.contains('ui-hidden')) {
@@ -515,8 +529,10 @@ window.addEventListener('keydown', (e) => {
     galleryEl.hidden ? openGallery() : (galleryEl.hidden = true);
   } else if (e.key === 's' || e.key === 'S') {
     savePNG();
-  } else if (/^[1-8]$/.test(e.key)) {
-    const pal = PALETTES[Number(e.key) - 1];
+  } else if (/^[1-9]$/.test(e.key) || e.key === '0') {
+    const idx = e.key === '0' ? 9 : Number(e.key) - 1;
+    const pal = PALETTES[idx];
+    if (!pal) return;
     if (pal) {
       state.paletteId = pal.id;
       renderSwatches();

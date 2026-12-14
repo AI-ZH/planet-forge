@@ -50,8 +50,8 @@ export function deriveParams(seed, overrides = {}) {
     frequency: lerp(2.6, 0.9, continentScale) * freqJitter,
     warpAmp,
     seaLevel: clamp(0.4 + water * 0.3 + seaJitter, 0.3, 0.86),
-    mountainAmp: lerp(0.008, 0.034, ruggedness),
-    ridgeAmp: lerp(0.004, 0.016, ruggedness),
+    mountainAmp: lerp(0.011, 0.05, ruggedness),
+    ridgeAmp: lerp(0.005, 0.024, ruggedness),
     // Cosmetic extras
     axialTilt,
     spinSeed,
@@ -68,13 +68,17 @@ export function deriveParams(seed, overrides = {}) {
 
 export function generatePlanet({ seed, paletteId, palette, resolution = 6, params }) {
   const pal = compilePalette(palette);
+  const style = pal.style || 'terrain';
   const h = hashString(seed);
   const shape = createSimplex3D(h);
   const warpN = createSimplex3D(h ^ 0x9e3779b9);
   const moistN = createSimplex3D((h ^ 0x85ebca6b) >>> 0);
   const iceN = createSimplex3D((h ^ 0xc2b2ae35) >>> 0);
 
-  const { frequency, warpAmp, seaLevel, mountainAmp, ridgeAmp } = params;
+  const { frequency, warpAmp, mountainAmp, ridgeAmp } = params;
+  // Airless and molten worlds hardly have "oceans"; gas giants have none at all.
+  const seaLevel = style === 'barren' ? 0.06 : style === 'lava' ? params.seaLevel * 0.74 : params.seaLevel;
+  const bandColors = pal.bandsRgb || [pal.rockRgb, pal.dryRgb, pal.vegRgb, pal.iceRgb];
   const base = icosphere(resolution);
   const n = base.vertexCount;
 
@@ -99,6 +103,38 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
     const qy = y + wy * warpAmp;
     const qz = z + wz * warpAmp;
 
+    if (style === 'gas') {
+      // No surface at all: turbulent latitude bands, a bright polar hood and a
+      // few vortices that read as storms.
+      landCount++;
+      // Zones and belts: alternating light and dark latitude bands, warped a
+      // little so the edges wander like real cloud decks.
+      const turb = fbm(warpN, qx * 1.0, qy * 1.0, qz * 1.0, 3) - 0.5;
+      const streak = fbm(iceN, qx * 1.8, qy * 26.0, qz * 1.8, 4) - 0.5;
+      const v = y + turb * 0.1 + streak * 0.02;
+      const zone = smoothstep(-0.15, 0.85, Math.sin(v * 21.0));
+      let gc = mix(bandColors[0], bandColors[2], zone * 0.85);
+      const warm = fbm(iceN, qx * 1.7, qy * 3.4, qz * 1.7, 4);
+      gc = mix(gc, bandColors[3], warm * 0.42);
+      // Oval storms sit in the mid latitudes, never at the poles.
+      const latAbs = Math.abs(y);
+      const storm = smoothstep(0.68, 0.9, fbm(iceN, qx * 2.6, qy * 2.6, qz * 2.6, 4)) * (1 - smoothstep(0.5, 0.88, latAbs));
+      gc = mix(gc, pal.cityRgb, storm * 0.6);
+      const hood = smoothstep(0.88, 1.0, latAbs);
+      gc = mix(gc, pal.iceRgb, hood * 0.55);
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+      colors[i * 3] = gc[0];
+      colors[i * 3 + 1] = gc[1];
+      colors[i * 3 + 2] = gc[2];
+      elev[i] = 1;
+      dirs[i * 3] = x;
+      dirs[i * 3 + 1] = y;
+      dirs[i * 3 + 2] = z;
+      continue;
+    }
+
     const cont = fbm(shape, qx * frequency, qy * frequency, qz * frequency, 6, 2.05, 0.52);
     // tanh shaping widens the contrast between continents and basins
     const e = 0.5 + Math.tanh(cont * 1.9) * 0.5;
@@ -113,7 +149,8 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
       const inland = clamp(land / Math.max(0.08, 1 - seaLevel), 0, 1);
       const ridge = ridged(shape, qx * frequency * 2.2, qy * frequency * 2.2, qz * frequency * 2.2, 4);
       const mountMask = smoothstep(0.02, 0.5, inland);
-      const height = (Math.pow(inland, 1.55) * mountainAmp + ridge * ridgeAmp * mountMask) * 1.35;
+      const reliefScale = style === 'barren' ? 0.55 : 1.0;
+      const height = (Math.pow(inland, 1.55) * mountainAmp + ridge * ridgeAmp * mountMask) * 1.35 * reliefScale;
       // Land always sits a hair above the ocean shell so coastlines stay crisp.
       radius = 1.0025 + height;
       maxHeight = Math.max(maxHeight, height);
@@ -124,9 +161,23 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
       const lat = Math.abs(y);
       const tempC = 1 - Math.pow(lat, 1.8) - inland * 0.32 + (m - 0.5) * 0.22;
 
-      // Vegetation where it is wet, dry soil where it is not, bare rock higher up.
-      c = mix(pal.dryRgb, pal.vegRgb, smoothstep(0.12, 0.62, m));
-      c = mix(c, pal.rockRgb, smoothstep(0.55, 0.92, t) * 0.9);
+      if (style === 'barren') {
+        // Airless rock: dusty greys, bright crater rims, no vegetation at all.
+        const cr = ridged(shape, qx * 1.7, qy * 1.7, qz * 1.7, 5);
+        const basin = fbm(moistN, qx * 2.2, qy * 2.2, qz * 2.2, 3);
+        c = mix(pal.rockRgb, pal.dryRgb, 0.34 + 0.42 * basin);
+        c = mix(c, pal.iceRgb, smoothstep(0.72, 0.97, cr) * 0.45);
+      } else if (style === 'lava') {
+        // Cooled basalt plates with molten seams between them.
+        const seam = ridged(shape, qx * frequency * 3.4, qy * frequency * 3.4, qz * frequency * 3.4, 3);
+        const hot = Math.pow(clamp(seam, 0, 1), 7);
+        c = mix(pal.rockRgb, pal.dryRgb, 0.28 + 0.4 * m);
+        c = mix(c, pal.sandRgb, hot * 0.85);
+      } else {
+        // Vegetation where it is wet, dry soil where it is not, bare rock higher up.
+        c = mix(pal.dryRgb, pal.vegRgb, smoothstep(0.12, 0.62, m));
+        c = mix(c, pal.rockRgb, smoothstep(0.55, 0.92, t) * 0.9);
+      }
 
       // Coastline sand
       const beach = 1 - smoothstep(0.0, 0.015, inland);
@@ -197,6 +248,7 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
     vertexCount: n,
     faceCount: base.faceCount,
     dirs,
+    style,
     palette: pal,
     stats: {
       landFraction,

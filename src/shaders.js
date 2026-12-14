@@ -100,11 +100,30 @@ uniform vec3 uSkyColor;
 uniform vec3 uCityColor;
 uniform float uCityAmount;
 uniform float uAmbient;
+uniform vec3 uGlowColor;
+uniform float uGlowStrength;
+uniform float uTime;
+uniform float uBump;
 out vec4 fragColor;
 
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorld);
+  float landMask = smoothstep(0.0, 0.03, vElev);
+
+  // Per-pixel surface grain. Vertex colours alone read as smooth plastic when
+  // you zoom in, so mottle the albedo and tilt the normal a touch.
+  float dLarge = fbm3(vWorld * 7.5 + 3.7);
+  float dFine = vnoise(vWorld * 46.0);
+  vec3 albedo = vColor * mix(1.0, 0.93 + 0.14 * dLarge, landMask);
+  albedo *= mix(1.0, 0.965 + 0.07 * dFine, landMask);
+
+  float b0 = vnoise(vWorld * 18.0);
+  vec3 grad = vec3(
+    vnoise(vWorld * 18.0 + vec3(0.05, 0.0, 0.0)) - b0,
+    vnoise(vWorld * 18.0 + vec3(0.0, 0.05, 0.0)) - b0,
+    vnoise(vWorld * 18.0 + vec3(0.0, 0.0, 0.05)) - b0);
+  N = normalize(N - grad * (3.5 * landMask * uBump));
   float ndl = dot(N, uSunDir);
   float day = max(ndl, 0.0);
   float terminator = smoothstep(-0.28, 0.35, ndl);
@@ -113,20 +132,28 @@ void main() {
   vec3 ambient = mix(vec3(0.035, 0.04, 0.05), sky, N.y * 0.5 + 0.5);
   vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35;
 
-  vec3 col = vColor * (ambient * uAmbient + sun);
+  vec3 col = albedo * (ambient * uAmbient + sun);
 
   // soft sheen on grazing slopes
   float sheen = pow(1.0 - max(dot(N, V), 0.0), 4.0);
   col += uSkyColor * sheen * 0.16 * terminator;
 
   // cities glow on the night side, only on land
-  float land = smoothstep(0.002, 0.03, vElev);
+  float land = landMask;
   float night = 1.0 - smoothstep(-0.03, 0.03, ndl);
   float region = smoothstep(0.46, 0.78, fbm3(vWorld * 4.5));
   float dots = smoothstep(0.74, 0.95, vnoise(vWorld * 90.0));
   float coast = smoothstep(0.02, 0.18, vElev);
   float lights = land * night * region * dots * coast * uCityAmount;
   col += uCityColor * lights * 1.15;
+
+  // Molten seams: hot cracks between crust plates, brightest along the shore
+  // and unaffected by daylight so they still burn on the night side.
+  if (uGlowStrength > 0.001) {
+    float seams = smoothstep(0.55, 0.95, fbm3(vWorld * 7.5 + vec3(0.0, uTime * 0.01, 0.0)));
+    float shore = smoothstep(0.09, 0.0, vElev);
+    col += uGlowColor * uGlowStrength * (seams * (0.35 + shore * 1.4));
+  }
 
   fragColor = vec4(col, 1.0);
 }`;
@@ -159,6 +186,8 @@ uniform vec3 uDeep;
 uniform vec3 uShallow;
 uniform vec3 uSkyColor;
 uniform float uAmbient;
+uniform float uLava;
+uniform float uTime;
 out vec4 fragColor;
 
 void main() {
@@ -168,6 +197,20 @@ void main() {
   float day = max(ndl, 0.0);
   float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
 
+  if (uLava > 0.5) {
+    // Molten ocean: slow crust flow, hot channels, glow that ignores the sun.
+    vec3 q = vWorld * 5.5 + vec3(0.0, uTime * 0.012, uTime * 0.006);
+    float crust = fbm3(q);
+    float channels = smoothstep(0.52, 0.86, fbm3(q * 2.3 + 11.0));
+    vec3 molten = mix(uDeep * 2.2, uShallow, 0.35 + 0.65 * crust);
+    molten = mix(molten, vec3(1.0, 0.78, 0.32), channels * 0.55);
+    molten *= 1.0 + 0.35 * smoothstep(0.2, 0.9, crust);
+    vec3 Vv = V;
+    molten += uShallow * pow(max(dot(N, Vv), 0.0), 2.0) * 0.25;
+    fragColor = vec4(molten, 1.0);
+    return;
+  }
+
   vec3 col = mix(uDeep, uShallow, fres * 0.85);
   col *= (0.16 * uAmbient + day * 1.05);
   col += uSkyColor * fres * 0.35;
@@ -176,7 +219,7 @@ void main() {
   float spec = pow(max(dot(N, H), 0.0), 180.0) * 0.85 * smoothstep(-0.05, 0.25, ndl);
   col += vec3(1.0, 0.94, 0.85) * spec;
 
-  fragColor = vec4(col, 0.97);
+  fragColor = vec4(col, 0.95);
 }`;
 
 export const CLOUD_VS = /* glsl */ `#version 300 es
@@ -205,11 +248,15 @@ uniform vec3 uTint;
 uniform float uCover;
 uniform float uTime;
 uniform float uSeed;
+uniform float uBand;
 out vec4 fragColor;
 
 void main() {
   vec3 dir = normalize(vWorld);
-  vec3 q = dir * 4.6 + vec3(uTime * 0.02, 0.0, uTime * 0.009) + uSeed;
+  // uBand squashes the field along latitude, turning puffy clouds into the
+  // long east-west streaks a gas giant actually has.
+  vec3 dirS = vec3(dir.x, dir.y * (1.0 + uBand * 6.0), dir.z);
+  vec3 q = dirS * 4.6 + vec3(uTime * 0.02 * (1.0 + uBand * 2.0), 0.0, uTime * 0.009) + uSeed;
   float warp = fbm3(q * 1.6);
   float n = fbm3(q + warp * 1.35);
   // banding: fewer clouds directly over the poles

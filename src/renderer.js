@@ -177,9 +177,11 @@ export class PlanetRenderer {
     }
   }
 
+  // Grab-the-globe: the surface follows the finger, so the camera orbits the
+  // opposite way on both axes. Dragging down tips the north pole towards you.
   orbit(dxA, dyA) {
     this.camera.yaw -= dxA;
-    this.camera.pitch = clamp(this.camera.pitch - dyA, -1.35, 1.35);
+    this.camera.pitch = clamp(this.camera.pitch + dyA, -1.35, 1.35);
   }
 
   zoom(delta) {
@@ -278,8 +280,14 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uCamPos'), eyeArr);
       gl.uniform3fv(prog.u('uSkyColor'), sky);
       gl.uniform3fv(prog.u('uCityColor'), new Float32Array(hexRgb(pal.cityRgb)));
-      gl.uniform1f(prog.u('uCityAmount'), this.show.cityLights ? world.params.cityDensity : 0.0);
+      const lit = this.show.cityLights && world.planet.style === 'terrain';
+      gl.uniform1f(prog.u('uCityAmount'), lit ? world.params.cityDensity : 0.0);
       gl.uniform1f(prog.u('uAmbient'), ambient);
+      const molten = world.planet.style === 'lava';
+      gl.uniform3fv(prog.u('uGlowColor'), new Float32Array(molten ? pal.sandRgb : [0, 0, 0]));
+      gl.uniform1f(prog.u('uBump'), 1.0);
+      gl.uniform1f(prog.u('uGlowStrength'), molten ? 0.9 : 0.0);
+      gl.uniform1f(prog.u('uTime'), this.time);
       gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
     }
 
@@ -299,6 +307,8 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uShallow'), new Float32Array(pal.oceanRgb[2]));
       gl.uniform3fv(prog.u('uSkyColor'), sky);
       gl.uniform1f(prog.u('uAmbient'), ambient);
+      gl.uniform1f(prog.u('uLava'), world.planet.style === 'lava' ? 1.0 : 0.0);
+      gl.uniform1f(prog.u('uTime'), this.time);
       gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
       gl.disable(gl.BLEND);
     }
@@ -338,9 +348,12 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uSunDir'), sunArr);
       gl.uniform3fv(prog.u('uCamPos'), eyeArr);
       gl.uniform3fv(prog.u('uTint'), new Float32Array(hexRgb(pal.cloudRgb)));
-      gl.uniform1f(prog.u('uCover'), world.params.cloudCover);
+      const cstyle = world.planet.style;
+      const cover = cstyle === 'barren' ? 0.0 : cstyle === 'gas' ? world.params.cloudCover * 0.45 : world.params.cloudCover;
+      gl.uniform1f(prog.u('uCover'), cover);
       gl.uniform1f(prog.u('uTime'), this.time);
       gl.uniform1f(prog.u('uSeed'), world.params.cloudSeed);
+      gl.uniform1f(prog.u('uBand'), cstyle === 'gas' ? 0.9 : 0.0);
       gl.drawElements(gl.TRIANGLES, this.cloudMesh.count, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -365,6 +378,8 @@ export class PlanetRenderer {
         gl.uniform3fv(prog.u('uSkyColor'), sky);
         gl.uniform3fv(prog.u('uCityColor'), new Float32Array([0, 0, 0]));
         gl.uniform1f(prog.u('uAmbient'), ambient);
+        gl.uniform1f(prog.u('uGlowStrength'), 0.0);
+        gl.uniform1f(prog.u('uCityAmount'), 0.0);
         gl.drawElements(gl.TRIANGLES, moon.mesh.count, gl.UNSIGNED_INT, 0);
       }
     }
@@ -384,7 +399,9 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uSunDir'), sunArr);
       gl.uniform3fv(prog.u('uCamPos'), eyeArr);
       gl.uniform3fv(prog.u('uColor'), sky);
-      gl.uniform1f(prog.u('uDensity'), 0.22 + world.params.atmosphere * 0.62);
+      const style = world.planet.style;
+      const density = style === 'barren' ? 0.05 : style === 'gas' ? 0.55 + world.params.atmosphere * 0.75 : 0.22 + world.params.atmosphere * 0.62;
+      gl.uniform1f(prog.u('uDensity'), density);
       gl.drawElements(gl.TRIANGLES, this.atmoMesh.count, gl.UNSIGNED_INT, 0);
       gl.disable(gl.CULL_FACE);
       gl.depthMask(true);
