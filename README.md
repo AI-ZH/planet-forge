@@ -23,7 +23,7 @@ One seed in, a whole world out — oceans, continents, snow lines, rings, moons 
 <sub>no install · no sign-up · no API key · runs on your phone</sub></p>
 
 <p align="center">
-  <img src="assets/hero.png" alt="A ringed world forged from the seed quiet-atlas-750" width="100%">
+  <img src="assets/hero.png" alt="A frozen world with rings — seed sunlit-wander-158" width="100%">
 </p>
 
 
