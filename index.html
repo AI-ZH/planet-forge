@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Planet Forge — procedural 3D planet generator</title>
+<meta name="description" content="Forge your own universe: procedurally generated 3D planets in your browser from a single seed. No server, no AI API, no build step. Open source under MIT." />
+<meta name="theme-color" content="#05060c" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Planet Forge — forge your own universe" />
+<meta property="og:description" content="Procedural 3D planets in your browser. One seed, infinite worlds. No server, no API key, no build step." />
+<meta property="og:image" content="assets/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Planet Forge — forge your own universe" />
+<meta name="twitter:description" content="Procedural 3D planets in your browser. One seed, infinite worlds." />
+<meta name="twitter:image" content="assets/og.png" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25'%3E%3Cstop offset='0' stop-color='%23ffe2a8'/%3E%3Cstop offset='.55' stop-color='%234ab6a6'/%3E%3Cstop offset='1' stop-color='%23102a4a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='24' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23a8d8ff' stroke-opacity='.45' stroke-width='2'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="app" id="app">
+  <canvas id="stage" aria-label="Procedural planet viewer"></canvas>
+
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Planet Forge">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <circle cx="16" cy="16" r="9.5" stroke="currentColor" stroke-width="1.4" />
+          <ellipse cx="16" cy="16" rx="15" ry="4.6" stroke="currentColor" stroke-width="1.1" opacity=".75" transform="rotate(-22 16 16)" />
+          <circle cx="24" cy="9" r="1.6" fill="currentColor" />
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>PLANET FORGE</strong>
+        <em data-i18n="tagline">Forge your own universe</em>
+      </span>
+    </a>
+
+    <div class="top-actions">
+      <label class="lang-wrap">
+        <span class="sr-only" data-i18n="language">Language</span>
+        <select id="lang" class="lang-select"></select>
+      </label>
+      <button class="btn ghost" id="btn-gallery" data-i18n="gallery">Explore</button>
+      <button class="btn ghost" id="btn-share" data-i18n="share">Share</button>
+      <button class="btn solid" id="btn-png" data-i18n="savePNG">Save PNG</button>
+      <button class="btn icon-only" id="btn-collapse" title="Hide UI" aria-label="Hide UI">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <aside class="panel" id="panel">
+    <div class="panel-handle" id="panel-handle" aria-hidden="true"></div>
+
+    <div class="seed-block">
+      <div class="seed-line">
+        <label class="field-label" for="seed" data-i18n="seed">Seed</label>
+        <button class="btn solid wide" id="btn-random">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4h16v16H4z" rx="3"/><circle cx="9" cy="9" r="1.3" fill="currentColor"/><circle cx="15" cy="15" r="1.3" fill="currentColor"/><circle cx="15" cy="9" r="1.3" fill="currentColor"/><circle cx="9" cy="15" r="1.3" fill="currentColor"/></svg>
+          <span data-i18n="randomize">New world</span>
+        </button>
+      </div>
+      <div class="seed-input">
+        <input id="seed" type="text" spellcheck="false" autocomplete="off" data-i18n-ph="seed" placeholder="Seed" />
+        <button class="mini" id="btn-day" title="World of the day" aria-label="World of the day">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>
+        </button>
+      </div>
+      <p class="seed-caption" id="seed-caption"></p>
+    </div>
+
+    <section class="group">
+      <h2 class="group-title" data-i18n="palette">World type</h2>
+      <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section class="group">
+      <div class="slider-row">
+        <label for="water" data-i18n="water">Oceans</label>
+        <input type="range" id="water" min="0" max="100" value="50" />
+      </div>
+      <div class="slider-row">
+        <label for="relief" data-i18n="relief">Relief</label>
+        <input type="range" id="relief" min="0" max="100" value="50" />
+      </div>
+      <div class="slider-row">
+        <label for="continents" data-i18n="continents">Continents</label>
+        <input type="range" id="continents" min="0" max="100" value="50" />
+      </div>
+      <div class="slider-row">
+        <label for="clouds" data-i18n="clouds">Cloud cover</label>
+        <input type="range" id="clouds" min="0" max="100" value="45" />
+      </div>
+      <div class="slider-row">
+        <label for="atmosphere" data-i18n="atmosphere">Atmosphere</label>
+        <input type="range" id="atmosphere" min="0" max="100" value="55" />
+      </div>
+      <div class="slider-row">
+        <label for="sun" data-i18n="sun">Sunlight</label>
+        <input type="range" id="sun" min="0" max="360" value="122" />
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title" data-i18n="layers">Layers</h2>
+      <div class="chips" id="chips"></div>
+    </section>
+
+    <section class="group mobile-only">
+      <label class="slider-row" for="lang-2">
+        <span data-i18n="language">Language</span>
+        <select id="lang-2" class="lang-select panel-lang"></select>
+      </label>
+    </section>
+    <section class="group actions mobile-only">
+      <button class="btn solid" id="btn-png-2" data-i18n="savePNG">Save PNG</button>
+      <button class="btn ghost" id="btn-share-2" data-i18n="share">Share</button>
+      <button class="btn ghost" id="btn-gallery-2" data-i18n="gallery">Explore</button>
+    </section>
+    <section class="group actions">
+      <button class="btn ghost" id="btn-glb" data-i18n="exportGLB">Export GLB</button>
+      <button class="btn ghost" id="btn-about" data-i18n="about">About</button>
+    </section>
+  </aside>
+
+  <div class="readout" id="readout">
+    <div><span class="k" data-i18n="land">Land</span><span class="v" id="stat-land">—</span></div>
+    <div><span class="k" data-i18n="peak">Peak</span><span class="v" id="stat-peak">—</span></div>
+    <div><span class="k" data-i18n="tris">Triangles</span><span class="v" id="stat-tris">—</span></div>
+  </div>
+
+  <p class="hint" id="hint" data-i18n="hint">Drag to orbit · Scroll to zoom · Space for a new world · H to hide the UI</p>
+
+  <button class="fab" id="fab-panel" aria-label="Controls">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+
+  <div class="veil" id="veil">
+    <div class="veil-inner">
+      <div class="spinner" aria-hidden="true"></div>
+      <p data-i18n="loading">Forging world…</p>
+    </div>
+  </div>
+
+  <div class="overlay" id="gallery" hidden>
+    <div class="overlay-head">
+      <div>
+        <h2 data-i18n="galleryTitle">Random worlds</h2>
+        <p data-i18n="galleryHint">Every world is a shareable seed.</p>
+      </div>
+      <div class="overlay-actions">
+        <button class="btn ghost" id="btn-shuffle" data-i18n="regenerate">Shuffle</button>
+        <button class="btn solid" id="btn-close-gallery" data-i18n="close">Close</button>
+      </div>
+    </div>
+    <div class="grid" id="gallery-grid"></div>
+  </div>
+
+  <div class="modal" id="about" hidden>
+    <div class="modal-card">
+      <h2>PLANET FORGE</h2>
+      <p data-i18n="aboutBody"></p>
+      <div class="modal-links">
+        <a class="btn ghost" href="https://github.com/AI-ZH/planet-forge" target="_blank" rel="noopener">GitHub</a>
+        <button class="btn solid" id="btn-close-about" data-i18n="close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<noscript>Planet Forge needs JavaScript and WebGL2.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
