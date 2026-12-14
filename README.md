@@ -47,12 +47,12 @@ Paste that anywhere and the recipient sees *this* world, not a random one.
 - 🌍 **Forge a world** from a seed like `quiet-atlas-750` — continents, coastlines, mountain ranges, deserts, forests, polar caps.
 - 🎛️ **Shape it live** — oceans, relief, continent scale, cloud cover, atmosphere, sunlight angle.
 - 🪐 **Dress it up** — rings, up to two moons, drifting clouds, an atmospheric halo, city lights that appear on the dark side.
-- 🎨 **Eight world types** — Terra, Verdant, Arid, Cryo, Ember, Nebula, Pelagic, Toxic.
+- 🎨 **Eleven world types** — Terra, Verdant, Arid, Cryo, Ember, Nebula, Pelagic, Toxic, **Gas giant**, **Molten** and **Airless**.
 - 🔗 **Share the exact world** — the URL contains the seed and every slider. Send a link, get the same planet back.
 - 📸 **Export** a 2× PNG screenshot, or a `.glb` mesh you can drop into Blender / three.js / Unity.
 - 🖼️ **Explore mode** — a wall of 12 random worlds; click one and it becomes yours.
 - 🗣️ **Ten languages** — auto-detected from the browser, switchable at any time, remembered locally.
-- ⌨️ **Keyboard-first** — `Space` for a new world, `H` for a clean view, `1`–`8` to switch world types.
+- ⌨️ **Keyboard-first** — `Space` for a new world, `H` for a clean view, `1`–`9` and `0` to switch world types.
 
 | Explore mode — a wall of random worlds, one click each | On a phone, everything still fits |
 | --- | --- |
@@ -84,7 +84,7 @@ python3 -m http.server 8080
 | Hide / show interface | `H` (or the ☰ button) |
 | Explore random worlds | `G` |
 | Save a PNG | `S` |
-| Switch world type | `1` … `8` |
+| Switch world type | `1` … `9`, `0` |
 | Close overlays | `Esc` |
 
 ## Shareable links
@@ -98,7 +98,7 @@ https://ai-zh.github.io/planet-forge/#seed=quiet-atlas-750&pal=terra&water=52&re
 | Parameter | Meaning | Range |
 | --- | --- | --- |
 | `seed` | Any string; drives all randomness | free text |
-| `pal` | World type id | `terra`, `verdant`, `arid`, `cryo`, `ember`, `nebula`, `pelagic`, `toxic` |
+| `pal` | World type id | `terra`, `verdant`, `arid`, `cryo`, `ember`, `nebula`, `pelagic`, `toxic`, `gas`, `lava`, `barren` |
 | `water` | Sea level | `0`–`100` |
 | `relief` | Mountain height | `0`–`100` |
 | `cont` | Continent scale (lower = bigger landmasses) | `0`–`100` |
@@ -119,8 +119,9 @@ No textures, no assets, no pre-baked meshes — every pixel is generated at runt
 3. **Continents.** Domain-warped fBm produces coastlines that do not look like plain noise blobs; a `tanh` curve sharpens the contrast between land and ocean basins.
 4. **Mountains.** Ridged multifractal noise, masked to the interior of continents, adds ranges and peaks; steep slopes get tinted toward bare rock as a cheap erosion cue.
 5. **Biomes.** Colour comes from latitude (temperature), a separate moisture field, elevation and slope — wet lowlands turn green, dry belts turn to sand, peaks pick up snow, the poles freeze over.
-6. **Shading.** Hand-written GLSL ES 3.00 passes for terrain (Lambert + sky ambient + night-side city lights), ocean (Fresnel + sun glint), clouds (animated 3D fBm on a shell), atmosphere (Fresnel glow, back faces, additive), rings (banded alpha), and a point-sprite star field.
-7. **No post-processing.** Everything is drawn into one canvas with depth sorting, which is why it also runs on a phone.
+6. **Shading.** Hand-written GLSL ES 3.00 passes for terrain (Lambert + sky ambient + night-side city lights + per-pixel grain and normal tilt so close-ups are not plastic), ocean (Fresnel + sun glint, or molten crust for lava worlds), clouds (animated 3D fBm on a shell, stretched into belts on gas giants), atmosphere (Fresnel glow, back faces, additive), rings (banded alpha), and a point-sprite star field.
+7. **World types beyond rock.** Gas giants skip the surface entirely and paint alternating light zones and dark belts with oval storms; molten worlds glow through cracks in a basalt crust and use an emissive ocean; airless worlds get cratered grey ground, no clouds and almost no atmosphere.
+8. **No post-processing.** Everything is drawn into one canvas with depth sorting, which is why it also runs on a phone.
 
 A planet is built in roughly **150 ms** on a laptop; the exported GLB is about **2.4 MB**.
 
@@ -131,7 +132,7 @@ index.html          # markup + a11y labels
 styles.css          # all styling, no framework
 src/main.js         # state, URL sync, input, UI wiring
 src/planet.js       # geometry + biome generation
-src/palettes.js     # the eight worlds
+src/palettes.js     # the eleven worlds
 src/noise.js        # PRNG, simplex noise, fBm, ridged noise
 src/icosphere.js    # subdivided icosphere + UV sphere
 src/renderer.js     # WebGL2 passes, camera, capture
@@ -147,10 +148,19 @@ src/export.js       # PNG + hand-written GLB exporter
 The interface ships in **English, 简体中文, 繁體中文, 日本語, 한국어, Español, Português, Français, Deutsch and Русский**, picked automatically from your browser and remembered locally.
 Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull requests welcome.
 
+## Controls
+
+- **Drag** to grab the globe: it follows your finger in both directions (left/right spins, up/down tilts).
+- **Scroll / pinch** to zoom, **double-click** to reset.
+- The little **sun button** next to the seed randomises the sunlight angle — handy when the terminator sits right where you want to look.
+- The **★ World of the day** line jumps to the seed everybody shares today.
+
 ## Honest limitations
 
 - Rings do not cast shadows on the planet, and moons do not eclipse anything.
 - The ocean is a smooth shell: no waves, no bathymetry.
+- Gas giants are a single banded shell — no storms that drift, no great red spot that ages.
+- Clouds do not cast shadows on the ground yet.
 - City lights are decorative — nothing is actually simulated.
 - `WebGL2` is required; very old browsers get a friendly message instead of a planet.
 
@@ -160,8 +170,14 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 - [ ] Animated "planet birth" transition when a new seed is forged
 - [ ] Optional axial tilt / orbit control for ringed worlds
 - [ ] Screenshot mode with a subtle depth-of-field pass
-- [ ] More world types (gas giants without a surface?)
+- [x] More world types — gas giants without a surface, molten and airless worlds (v1.1)
 - [ ] `prefers-reduced-motion` polish
+
+## Changelog
+
+**1.1** — fixed inverted vertical dragging; the sun button now randomises the sunlight angle (with a tooltip); three new world types (gas giant, molten, airless) with their own palettes, shading and UI strings in all ten languages; per-pixel surface grain and normal tilt for close-up detail; gas giants get latitude belts and stretched cloud streaks; airless worlds lose their clouds.
+
+**1.0** — first public release: 8 world types, rings, moons, city lights, 10 languages, PNG and GLB export, explore mode.
 
 ## Contributing
 
