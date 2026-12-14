@@ -4,7 +4,7 @@
 One seed in, a whole world out — oceans, continents, snow lines, rings, moons and city lights on the night side.
 
 <p align="center">
-  <img src="assets/banner.svg" alt="Planet Forge" width="880">
+  <img src="assets/og.png" alt="Planet Forge — procedural 3D planets, forged from a single seed" width="880">
 </p>
 
 <p align="center">
