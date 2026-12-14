@@ -527,6 +527,7 @@ input[type="range"]::-moz-range-thumb {
 /* ---------- responsive ---------- */
 
 @media (max-width: 900px) {
+  html, body { overflow-x: hidden; max-width: 100vw; }
   .topbar { padding: 12px 14px; }
   .brand-text em { display: none; }
   .brand-text strong { font-size: 11.5px; letter-spacing: .2em; }
