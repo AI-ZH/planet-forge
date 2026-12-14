@@ -1,0 +1,416 @@
+// The renderer: one WebGL2 canvas, seven draw passes, no dependencies.
+
+import { Program, Mesh, createContext, floatBuffer } from './gl.js';
+import * as SH from './shaders.js';
+import {
+  perspective, lookAt, multiply, mat4, rotationY, rotationZ, rotationX, normalMatrix, V3, clamp,
+} from './math.js';
+import { uvSphere } from './icosphere.js';
+import { generateMoon } from './planet.js';
+import { mulberry32 } from './noise.js';
+
+function makeMesh(gl, positions, indices, extra = {}) {
+  const attribs = {};
+  for (const [name, spec] of Object.entries(extra)) {
+    attribs[name] = { buffer: floatBuffer(gl, spec.data), size: spec.size };
+  }
+  return new Mesh(gl, { positions, indices, attribs });
+}
+
+function translationMatrix(x, y, z) {
+  const m = mat4();
+  m[12] = x; m[13] = y; m[14] = z;
+  return m;
+}
+
+function scaleMatrix(s) {
+  const m = mat4();
+  m[0] = s; m[5] = s; m[10] = s;
+  return m;
+}
+
+function ringGeometry(inner, outer, segments = 220) {
+  const positions = [];
+  const rad = [];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    positions.push(inner * ca, 0, inner * sa);
+    rad.push(0);
+    positions.push(outer * ca, 0, outer * sa);
+    rad.push(1);
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  return {
+    positions: new Float32Array(positions),
+    indices: new Uint32Array(indices),
+    rad: new Float32Array(rad),
+  };
+}
+
+export class PlanetRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.gl = createContext(canvas);
+    const gl = this.gl;
+
+    this.programs = {
+      background: new Program(gl, SH.BACKGROUND_VS, SH.BACKGROUND_FS),
+      planet: new Program(gl, SH.PLANET_VS, SH.PLANET_FS),
+      ocean: new Program(gl, SH.OCEAN_VS, SH.OCEAN_FS),
+      clouds: new Program(gl, SH.CLOUD_VS, SH.CLOUD_FS),
+      atmosphere: new Program(gl, SH.ATMOSPHERE_VS, SH.ATMOSPHERE_FS),
+      ring: new Program(gl, SH.RING_VS, SH.RING_FS),
+      stars: new Program(gl, SH.STAR_VS, SH.STAR_FS),
+    };
+
+    this.camera = { yaw: 0.55, pitch: 0.22, distance: 4.5, target: 4.5 };
+    this.time = 0;
+    this.spin = 0;
+    this.cloudSpin = 0;
+    this.autoRotate = true;
+    this.sunAzimuth = -0.75;
+    this.show = { clouds: true, atmosphere: true, rings: true, moons: true, cityLights: true };
+    this.world = null;
+
+    // Static shells reused by every world
+    this.shells = {
+      ocean: uvSphere(144, 96, 1.0),
+      clouds: uvSphere(112, 72, 1.031),
+      atmosphere: uvSphere(72, 54, 1.09),
+    };
+    this.oceanMesh = makeMesh(gl, this.shells.ocean.positions, this.shells.ocean.indices);
+    this.cloudMesh = makeMesh(gl, this.shells.clouds.positions, this.shells.clouds.indices);
+    this.atmoMesh = makeMesh(gl, this.shells.atmosphere.positions, this.shells.atmosphere.indices);
+    this.moonMeshes = [];
+    this.ringMesh = null;
+
+    this.buildStars();
+    this.buildBackground();
+  }
+
+  buildBackground() {
+    const gl = this.gl;
+    const positions = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
+    this.bgMesh = makeMesh(gl, positions, new Uint32Array([0, 1, 2, 1, 3, 2]));
+    this.bgVao = gl.createVertexArray();
+  }
+
+  buildStars() {
+    const gl = this.gl;
+    const rng = mulberry32(20240117);
+    const count = 2600;
+    const positions = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    const bright = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const u = rng() * 2 - 1;
+      const theta = rng() * Math.PI * 2;
+      const r = Math.sqrt(1 - u * u);
+      const dist = 40 + rng() * 15;
+      positions[i * 3] = Math.cos(theta) * r * dist;
+      positions[i * 3 + 1] = u * dist;
+      positions[i * 3 + 2] = Math.sin(theta) * r * dist;
+      sizes[i] = 1.0 + Math.pow(rng(), 3) * 3.2;
+      bright[i] = 0.25 + Math.pow(rng(), 2) * 0.9;
+    }
+    this.starMesh = makeMesh(gl, positions, new Uint32Array(count), {
+      aSize: { data: sizes, size: 1 },
+      aBright: { data: bright, size: 1 },
+    });
+    this.starCount = count;
+  }
+
+  setWorld(world) {
+    const gl = this.gl;
+    this.world = world;
+    this.disposeWorld();
+
+    const p = world.planet;
+    this.planetMesh = makeMesh(gl, p.positions, p.indices, {
+      aNormal: { data: p.normals, size: 3 },
+      aColor: { data: p.colors, size: 3 },
+      aElev: { data: p.elev, size: 1 },
+    });
+
+    if (world.params.hasRings) {
+      const r = world.params.ring;
+      const g = ringGeometry(r.inner, r.outer);
+      this.ringMesh = makeMesh(gl, g.positions, g.indices, { aRad: { data: g.rad, size: 1 } });
+    }
+
+    this.moonMeshes = [];
+    for (let i = 0; i < world.params.moonCount; i++) {
+      const m = world.params.moons[i];
+      const data = generateMoon(m.radius, m.tint);
+      this.moonMeshes.push({
+        mesh: makeMesh(gl, data.positions, data.indices, {
+          aNormal: { data: data.normals, size: 3 },
+          aColor: { data: data.colors, size: 3 },
+        }),
+        spec: m,
+      });
+    }
+  }
+
+  disposeWorld() {
+    if (this.planetMesh) this.planetMesh.dispose();
+    if (this.ringMesh) this.ringMesh.dispose();
+    for (const m of this.moonMeshes) m.mesh.dispose();
+    this.planetMesh = null;
+    this.ringMesh = null;
+    this.moonMeshes = [];
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+  }
+
+  orbit(dxA, dyA) {
+    this.camera.yaw -= dxA;
+    this.camera.pitch = clamp(this.camera.pitch - dyA, -1.35, 1.35);
+  }
+
+  zoom(delta) {
+    this.camera.target = clamp(this.camera.target * (1 + delta), 1.55, 9.0);
+  }
+
+  sunDirection() {
+    return V3.normalize([Math.cos(this.sunAzimuth) * 0.92, 0.34, Math.sin(this.sunAzimuth) * 0.92]);
+  }
+
+  render(dt = 0) {
+    const gl = this.gl;
+    const { canvas } = this;
+    const w = canvas.width;
+    const h = canvas.height;
+    this.time += dt;
+    if (this.autoRotate) this.camera.yaw += dt * 0.055;
+    this.spin += dt * 0.045;
+    this.cloudSpin += dt * 0.058;
+    this.camera.distance += (this.camera.target - this.camera.distance) * Math.min(1, dt * 9);
+
+    const world = this.world;
+    if (!world) return;
+
+    const cam = this.camera;
+    const fov = (36 * Math.PI) / 180;
+    const aspect = w / h;
+    // Portrait screens: pull back until the whole globe fits the width.
+    const fitDistance = aspect < 1 ? 1.5 / (Math.tan(fov / 2) * aspect) : 0;
+    const distance = Math.max(cam.distance, fitDistance);
+    const cp = Math.cos(cam.pitch);
+    const eye = [
+      distance * cp * Math.sin(cam.yaw),
+      distance * Math.sin(cam.pitch),
+      distance * cp * Math.cos(cam.yaw),
+    ];
+    this.lastDistance = distance;
+    const proj = perspective(fov, aspect, 0.05, 200);
+    const view = lookAt(eye, [0, 0, 0], [0, 1, 0]);
+    const sun = this.sunDirection();
+    const pal = world.palette;
+    const sky = hexRgb(pal.atmosphereRgb);
+
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0.005, 0.006, 0.012, 1);
+    gl.clearDepth(1);
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.disable(gl.CULL_FACE);
+
+    // --- background gradient + nebula
+    {
+      const prog = this.programs.background.use();
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      this.bgMesh.bind(prog);
+      gl.uniform3f(prog.u('uTop'), 0.016, 0.02, 0.042);
+      gl.uniform3f(prog.u('uBottom'), 0.038, 0.02, 0.052);
+      gl.uniform1f(prog.u('uSeed'), world.params.spinSeed * 12.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    // --- stars
+    {
+      const prog = this.programs.stars.use();
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      this.starMesh.bind(prog);
+      gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+      gl.uniformMatrix4fv(prog.u('uView'), false, view);
+      gl.uniform1f(prog.u('uPixelRatio'), Math.min(window.devicePixelRatio || 1, 2));
+      gl.drawArrays(gl.POINTS, 0, this.starCount);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+    }
+
+    const model = multiply(rotationZ(world.params.axialTilt), rotationY(this.spin));
+    const nmat = normalMatrix(model);
+    const sunArr = new Float32Array(sun);
+    const eyeArr = new Float32Array(eye);
+    const ambient = 0.45 + world.params.atmosphere * 0.35;
+
+    // --- planet surface
+    {
+      const prog = this.programs.planet.use();
+      this.planetMesh.bind(prog);
+      gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+      gl.uniformMatrix4fv(prog.u('uView'), false, view);
+      gl.uniformMatrix4fv(prog.u('uModel'), false, model);
+      gl.uniformMatrix3fv(prog.u('uNormalMat'), false, nmat);
+      gl.uniform3fv(prog.u('uSunDir'), sunArr);
+      gl.uniform3fv(prog.u('uCamPos'), eyeArr);
+      gl.uniform3fv(prog.u('uSkyColor'), sky);
+      gl.uniform3fv(prog.u('uCityColor'), new Float32Array(hexRgb(pal.cityRgb)));
+      gl.uniform1f(prog.u('uCityAmount'), this.show.cityLights ? world.params.cityDensity : 0.0);
+      gl.uniform1f(prog.u('uAmbient'), ambient);
+      gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
+    }
+
+    // --- ocean shell
+    if (world.stats.landFraction < 0.999) {
+      const prog = this.programs.ocean.use();
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.oceanMesh.bind(prog);
+      gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+      gl.uniformMatrix4fv(prog.u('uView'), false, view);
+      gl.uniformMatrix4fv(prog.u('uModel'), false, model);
+      gl.uniformMatrix3fv(prog.u('uNormalMat'), false, nmat);
+      gl.uniform3fv(prog.u('uSunDir'), sunArr);
+      gl.uniform3fv(prog.u('uCamPos'), eyeArr);
+      gl.uniform3fv(prog.u('uDeep'), new Float32Array(pal.oceanRgb[0]));
+      gl.uniform3fv(prog.u('uShallow'), new Float32Array(pal.oceanRgb[2]));
+      gl.uniform3fv(prog.u('uSkyColor'), sky);
+      gl.uniform1f(prog.u('uAmbient'), ambient);
+      gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.BLEND);
+    }
+
+    // --- rings (behind and in front of the planet, depth-tested)
+    if (this.show.rings && this.ringMesh) {
+      const prog = this.programs.ring.use();
+      // Rings sit in the equatorial plane, slightly warped by a per-world tilt.
+      const m = multiply(multiply(rotationZ(world.params.axialTilt), rotationY(this.spin * 0.1)), rotationX(world.params.ring.tilt));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      this.ringMesh.bind(prog);
+      gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+      gl.uniformMatrix4fv(prog.u('uView'), false, view);
+      gl.uniformMatrix4fv(prog.u('uModel'), false, m);
+      gl.uniform3fv(prog.u('uColor'), new Float32Array(hexRgb(pal.ringRgb)));
+      gl.uniform3fv(prog.u('uSunDir'), sunArr);
+      gl.uniform1f(prog.u('uOpacity'), world.params.ring.opacity);
+      gl.uniform1f(prog.u('uSeed'), world.params.ring.seed);
+      gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_INT, 0);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    // --- clouds
+    if (this.show.clouds) {
+      const prog = this.programs.clouds.use();
+      const cloudModel = multiply(rotationZ(world.params.axialTilt), rotationY(this.cloudSpin));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      this.cloudMesh.bind(prog);
+      gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+      gl.uniformMatrix4fv(prog.u('uView'), false, view);
+      gl.uniformMatrix4fv(prog.u('uModel'), false, cloudModel);
+      gl.uniform3fv(prog.u('uSunDir'), sunArr);
+      gl.uniform3fv(prog.u('uCamPos'), eyeArr);
+      gl.uniform3fv(prog.u('uTint'), new Float32Array(hexRgb(pal.cloudRgb)));
+      gl.uniform1f(prog.u('uCover'), world.params.cloudCover);
+      gl.uniform1f(prog.u('uTime'), this.time);
+      gl.uniform1f(prog.u('uSeed'), world.params.cloudSeed);
+      gl.drawElements(gl.TRIANGLES, this.cloudMesh.count, gl.UNSIGNED_INT, 0);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    // --- moons
+    if (this.show.moons) {
+      const prog = this.programs.planet.use();
+      gl.uniform1f(prog.u('uCityAmount'), 0.0);
+      for (const moon of this.moonMeshes) {
+        const s = moon.spec;
+        const a = s.phase + this.time * s.speed;
+        const pos = [Math.cos(a) * s.distance, Math.sin(a * 0.7) * Math.sin(s.inclination) * s.distance * 0.35, Math.sin(a) * s.distance];
+        const mm = multiply(translationMatrix(pos[0], pos[1], pos[2]), scaleMatrix(s.radius));
+        moon.mesh.bind(prog);
+        gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+        gl.uniformMatrix4fv(prog.u('uView'), false, view);
+        gl.uniformMatrix4fv(prog.u('uModel'), false, mm);
+        gl.uniformMatrix3fv(prog.u('uNormalMat'), false, normalMatrix(mm));
+        gl.uniform3fv(prog.u('uSunDir'), sunArr);
+        gl.uniform3fv(prog.u('uCamPos'), eyeArr);
+        gl.uniform3fv(prog.u('uSkyColor'), sky);
+        gl.uniform3fv(prog.u('uCityColor'), new Float32Array([0, 0, 0]));
+        gl.uniform1f(prog.u('uAmbient'), ambient);
+        gl.drawElements(gl.TRIANGLES, moon.mesh.count, gl.UNSIGNED_INT, 0);
+      }
+    }
+
+    // --- atmosphere glow
+    if (this.show.atmosphere) {
+      const prog = this.programs.atmosphere.use();
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.depthMask(false);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.FRONT);
+      this.atmoMesh.bind(prog);
+      gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
+      gl.uniformMatrix4fv(prog.u('uView'), false, view);
+      gl.uniformMatrix4fv(prog.u('uModel'), false, model);
+      gl.uniform3fv(prog.u('uSunDir'), sunArr);
+      gl.uniform3fv(prog.u('uCamPos'), eyeArr);
+      gl.uniform3fv(prog.u('uColor'), sky);
+      gl.uniform1f(prog.u('uDensity'), 0.22 + world.params.atmosphere * 0.62);
+      gl.drawElements(gl.TRIANGLES, this.atmoMesh.count, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+  }
+
+  capturePNG(scale = 2) {
+    const canvas = this.canvas;
+    const prevW = canvas.width;
+    const prevH = canvas.height;
+    const prevDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(canvas.clientWidth * scale);
+    const h = Math.round(canvas.clientHeight * scale);
+    canvas.width = w;
+    canvas.height = h;
+    this.render(0);
+    const url = canvas.toDataURL('image/png');
+    canvas.width = prevW || Math.round(canvas.clientWidth * prevDpr);
+    canvas.height = prevH || Math.round(canvas.clientHeight * prevDpr);
+    this.render(0);
+    return url;
+  }
+}
+
+function hexRgb(rgb) {
+  if (!rgb) return [0, 0, 0];
+  return [rgb[0], rgb[1], rgb[2]];
+}
