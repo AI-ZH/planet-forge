@@ -162,6 +162,11 @@ function applyLang() {
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
     el.placeholder = t(el.dataset.i18nPh);
   });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    const label = t(el.dataset.i18nTitle);
+    el.title = label;
+    el.setAttribute('aria-label', label);
+  });
   langSelect.value = state.lang;
   langSelect2.value = state.lang;
   renderSwatches();
