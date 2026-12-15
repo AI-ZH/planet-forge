@@ -304,6 +304,34 @@ input[type="range"]::-moz-range-thumb {
   background: #eaf6ff; border: 2px solid #4b9fd8;
 }
 
+/* Moon workshop: count pills, per-moon tabs, live physical readout. */
+#moon-panel .chips { margin-bottom: 10px; }
+#moon-count .chip { padding: 5px 12px; }
+#moon-count .chip::before { display: none; }
+.moon-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.moon-tab {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .03);
+  color: var(--muted);
+  font: 600 12px/1 var(--mono, monospace);
+  cursor: pointer;
+  transition: all .16s ease;
+}
+.moon-tab[aria-pressed="true"] {
+  color: #eaf6ff;
+  border-color: rgba(124, 201, 255, .45);
+  background: rgba(124, 201, 255, .12);
+}
+.moon-info {
+  margin: 10px 0 0;
+  font: 11px/1.6 var(--mono, monospace);
+  color: var(--muted);
+  letter-spacing: .02em;
+}
+.moon-warn { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: #f0b46a; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   appearance: none;

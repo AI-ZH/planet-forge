@@ -116,6 +116,25 @@
       <div class="chips" id="chips"></div>
     </section>
 
+    <section class="group" id="moon-panel">
+      <h2 class="group-title" data-i18n="moons">Moons</h2>
+      <div class="chips" id="moon-count" role="group" aria-label="Moon count"></div>
+      <div class="moon-tabs" id="moon-tabs" role="group" aria-label="Select moon" hidden></div>
+      <div id="moon-controls">
+        <div class="slider-row">
+          <label for="moon-size" data-i18n="moonSize">Diameter</label>
+          <input type="range" id="moon-size" min="3" max="30" value="12" />
+        </div>
+        <div class="slider-row">
+          <label for="moon-orbit" data-i18n="moonOrbit">Orbit</label>
+          <input type="range" id="moon-orbit" min="140" max="460" value="220" />
+        </div>
+        <div class="chips" id="moon-types" role="group" aria-label="Moon type"></div>
+        <p class="moon-info" id="moon-info"></p>
+        <p class="moon-warn" id="moon-warn" data-i18n="rocheWarn" hidden></p>
+      </div>
+    </section>
+
     <section class="group mobile-only">
       <label class="slider-row" for="lang-2">
         <span data-i18n="language">Language</span>

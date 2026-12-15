@@ -47,7 +47,8 @@ Paste that anywhere and the recipient sees *this* world, not a random one.
 
 - 🌍 **Forge a world** from a seed like `quiet-atlas-750` — continents, coastlines, mountain ranges, deserts, forests, polar caps.
 - 🎛️ **Shape it live** — oceans, relief, continent scale, cloud cover, atmosphere, sunlight angle.
-- 🪐 **Dress it up** — rings, up to two moons, drifting clouds, an atmospheric halo, city lights that appear on the dark side.
+- 🪐 **Dress it up** — rings, drifting clouds, an atmospheric halo, city lights that appear on the dark side.
+- 🌙 **Build the system** — up to three moons, each with its own diameter, orbit and family (rocky, icy, volcanic, carbonaceous). Orbits obey Kepler's third law, close moons are tidally locked, and a moon sliding into the planet's shadow turns copper — but only if the world has an atmosphere to refract the light.
 - 🎨 **Eleven world types** — Terra, Verdant, Arid, Cryo, Ember, Nebula, Pelagic, Toxic, **Gas giant**, **Molten** and **Airless**.
 - 🔗 **Share the exact world** — the URL contains the seed and every slider. Send a link, get the same planet back.
 - 📸 **Export** a share card — the frame plus its seed, land and peak figures and the slider values that made it — or a `.glb` mesh you can drop into Blender / three.js / Unity.
@@ -155,13 +156,13 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 - **Scroll / pinch** to zoom, **double-click** to reset.
 - The little **sun button** next to the seed randomises the sunlight angle — handy when the terminator sits right where you want to look.
 - The **★ World of the day** line jumps to the seed everybody shares today.
+- The **Moons** panel sets the count (or leaves it to the seed), then edits one moon at a time: diameter, orbit, family. The readout under it gives the real figures — diameter in km, orbit in planet radii, period in hours from Kepler — and warns when an orbit dips into the Roche zone.
 
 ## Honest limitations
 
-- Rings do not cast shadows on the planet, and moons do not eclipse anything.
 - The ocean is a smooth shell: no waves, no bathymetry.
 - Gas giants are still a single shell: storms drift and dissolve, but they never merge or tear apart.
-- Moons never eclipse the planet, and nothing casts a shadow on a moon.
+- Moons are drawn on circular orbits: no eccentricity, no resonance, no real N-body gravity — the periods follow Kepler's law but the bodies do not perturb each other.
 - City lights are decorative — nothing is actually simulated.
 - `WebGL2` is required; very old browsers get a friendly message instead of a planet.
 
@@ -169,12 +170,15 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 - [ ] Save the full planet settings as a small `.json` world file
 - [ ] Animated "planet birth" transition when a new seed is forged
-- [ ] Optional axial tilt / orbit control for ringed worlds
+- [x] Moon size, orbit, count and type controls (v1.14)
+- [ ] Optional axial tilt control for ringed worlds
 - [ ] Screenshot mode with a subtle depth-of-field pass
 - [x] More world types — gas giants without a surface, molten and airless worlds (v1.1)
-- [ ] `prefers-reduced-motion` polish
+- [x] `prefers-reduced-motion` starts the world still (v1.14)
 
 ## Changelog
+
+**1.14** — the moons are yours now, and they behave. A new Moons panel sets the count (0–3, or leave it to the seed) and edits each satellite's diameter, orbit and family — cratered rock, bright ice veined with lineae, sulphur-yellow volcanic, or near-black carbonaceous rubble. The physics caught up with the looks: orbital speed follows Kepler's third law (T² ∝ a³) instead of a random number, so a close moon genuinely laps a distant one; moons inside the locking radius hold one face to the planet while far ones spin free; and an orbit pushed into the Roche zone gets a warning that tides would shred it. A total eclipse now reads as a blood moon — sunlight refracted through the planet's atmosphere bends into the umbra and lights the moon copper — and an airless world, having no air to refract, gets only darkness. The panel prints real units (Ø km, a in planet radii, T in hours for an Earth-mass primary). Share links finally carry the whole recipe: moon count and per-moon settings, layer toggles and detail level all survive a reload, and `prefers-reduced-motion` starts the world still. Also fixed a quiet bug where an invisible moon still cast a shadow.
 
 **1.13** — link previews actually resolve. The share image used to be referenced as a relative path, which most crawlers refuse to fetch, so pasting the link showed a grey block; the tags now carry absolute URLs plus type, size and alt text, and the image itself is rerendered from the current build (rings, moons, cloud shadows) with the seed printed on it. The layout that produced it lives in `tools/og-card.html`, so the next refresh is a screenshot rather than a redesign.
 
