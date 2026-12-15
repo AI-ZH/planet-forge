@@ -204,6 +204,9 @@ export class PlanetRenderer {
   // Back to the framing the app opens with: gentle ease, so a stray double tap
   // reads as "oh, it reset" rather than a jump cut.
   resetView() {
+    // autoRotate lets the yaw wander past a full turn; fold it back so the ease
+    // starts from the equivalent angle instead of unwinding in the wrong direction
+    this.camera.yaw = Math.atan2(Math.sin(this.camera.yaw), Math.cos(this.camera.yaw));
     this.viewTween = { y0: this.camera.yaw, p0: this.camera.pitch, t: 0 };
     this.userZoomed = false;
     if (this.world) this.camera.target = this.systemDistance(this.world);
