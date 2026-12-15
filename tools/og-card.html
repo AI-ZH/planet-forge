@@ -1,0 +1,64 @@
+<!-- Source for assets/og.png. Serve the repo root over http, open this file at
+     1200x630, screenshot, and save over assets/og.png. The app runs in the iframe. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #010203; }
+  #stage { position: absolute; left: 330px; top: 46px; width: 870px; height: 630px; border: 0; }
+  .scrim {
+    position: absolute; inset: 0;
+    background:
+      linear-gradient(90deg, rgba(1,2,3,.97) 0%, rgba(1,2,3,.93) 32%, rgba(1,2,3,.6) 52%, rgba(1,2,3,0) 62%);
+  }
+  .copy { position: absolute; left: 64px; top: 124px; width: 560px; color: #eaf0f8;
+    font-family: "Inter", system-ui, sans-serif; }
+  .mark { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; color: #7cc9ff; }
+  .mark svg { width: 34px; height: 34px; }
+  .mark span { font-size: 15px; font-weight: 600; letter-spacing: .22em; color: #9fb6cf; }
+  h1 { margin: 0 0 14px; font-size: 62px; line-height: .98; font-weight: 800; letter-spacing: -.015em; }
+  .lede { margin: 0 0 22px; font-size: 25px; line-height: 1.32; font-weight: 400; color: #c2cee0; }
+  .lede b { color: #fff; font-weight: 600; }
+  .facts { display: flex; gap: 10px; flex-wrap: wrap; }
+  .facts i { font-style: normal; font-size: 14px; font-weight: 500; color: #a9b8ce;
+    border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: 6px 12px;
+    background: rgba(255,255,255,.03); }
+  .seed { position: absolute; left: 64px; bottom: 52px; display: flex; align-items: center; gap: 10px;
+    font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 15px; color: #6f8099; }
+  .seed b { color: #9fb0c7; font-weight: 500; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #7cc9ff; }
+  .url { position: absolute; right: 52px; bottom: 46px; font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 14px; color: #63748c; letter-spacing: .01em; }
+</style>
+</head>
+<body>
+<iframe id="stage" src="../index.html#seed=quiet-atlas-11&pal=terra&water=52&relief=58&docs&clouds=42&sun=122&view=cinema"></iframe>
+<div class="scrim"></div>
+
+<div class="copy">
+  <div class="mark">
+    <svg viewBox="0 0 32 32" fill="none">
+      <circle cx="16" cy="16" r="9.5" stroke="currentColor" stroke-width="1.5" />
+      <ellipse cx="16" cy="16" rx="15" ry="4.6" stroke="currentColor" stroke-width="1.2" opacity=".8" transform="rotate(-22 16 16)" />
+      <circle cx="24" cy="9" r="1.7" fill="currentColor" />
+    </svg>
+    <span>OPEN SOURCE · MIT</span>
+  </div>
+  <h1>PLANET<br />FORGE</h1>
+  <p class="lede">Procedural 3D planets,<br /><b>forged from a seed.</b></p>
+  <div class="facts">
+    <i>runs in the browser</i>
+    <i>no server</i>
+    <i>no API key</i>
+  </div>
+</div>
+
+<div class="seed"><span class="dot"></span>seed <b>quiet-atlas-11</b></div>
+<div class="url">ai-zh.github.io/planet-forge</div>
+</body>
+</html>
