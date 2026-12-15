@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.7** — moons shadow the rings: a satellite passing between the sun and the sheet now punches a soft gap through the bands, the same way it already darkened the ground. The notch travels with the orbit, so the ansae and the far arc break in sequence instead of staying continuous.
+
 **1.6** — moons with a night side: every satellite is tidally locked, holding one face toward its planet with a slow libration, so the crater field turns as it orbits instead of standing still. The side facing away from the sun now catches the planet's bounce — dim, blue-green on a terra world — so it falls off into shadow instead of cutting out to flat black, and a moon crossing the disc reads as a silhouette with a lit rim.
 
 **1.5** — moons you can actually see: a world with satellites now opens on a system-wide shot, pulled back until the orbit sits inside the frame, and the readout carries a moons counter. Fixed a scale bug that drew every moon at a seventh of its real size, so satellites are solid discs with cratered terrain rather than stray pixels, and the shadow they cast finally matches the body casting it. Orbits were tucked in so a two-moon system still composes. Zoom in and the camera stays where you put it; a new world hands the framing back to the generator.
