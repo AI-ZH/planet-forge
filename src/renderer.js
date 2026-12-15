@@ -496,7 +496,7 @@ export class PlanetRenderer {
         const plen = Math.hypot(pos[0], pos[1], pos[2]) || 1;
         gl.uniform3f(prog.u('uShineDir'), -pos[0] / plen, -pos[1] / plen, -pos[2] / plen);
         gl.uniform3fv(prog.u('uShineColor'), shine);
-        gl.uniform1f(prog.u('uShine'), 0.5);
+        gl.uniform1f(prog.u('uShine'), 0.8);
         gl.drawElements(gl.TRIANGLES, moon.mesh.count, gl.UNSIGNED_INT, 0);
       }
     }
