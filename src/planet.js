@@ -79,6 +79,26 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
   // Airless and molten worlds hardly have "oceans"; gas giants have none at all.
   const seaLevel = style === 'barren' ? 0.06 : style === 'lava' ? params.seaLevel * 0.74 : params.seaLevel;
   const bandColors = pal.bandsRgb || [pal.rockRgb, pal.dryRgb, pal.vegRgb, pal.iceRgb];
+
+  // Airless worlds get an actual crater field: circles on the sphere, each a
+  // bowl with a raised rim. Ridged noise read as fish scales, this reads as
+  // impacts.
+  const craters = [];
+  if (style === 'barren') {
+    const crng = mulberry32((h ^ 0x27d4eb2f) >>> 0);
+    for (let c = 0; c < 220; c++) {
+      const u = crng() * 2 - 1;
+      const th = crng() * Math.PI * 2;
+      const sr = Math.sqrt(Math.max(0, 1 - u * u));
+      craters.push({
+        x: sr * Math.cos(th),
+        y: u,
+        z: sr * Math.sin(th),
+        r: 0.032 + Math.pow(crng(), 3.4) * 0.24,
+        depth: 0.35 + crng() * 0.65,
+      });
+    }
+  }
   const base = icosphere(resolution);
   const n = base.vertexCount;
 
@@ -116,10 +136,9 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
       let gc = mix(bandColors[0], bandColors[2], zone * 0.85);
       const warm = fbm(iceN, qx * 1.7, qy * 3.4, qz * 1.7, 4);
       gc = mix(gc, bandColors[3], warm * 0.42);
-      // Oval storms sit in the mid latitudes, never at the poles.
+      // The drifting ovals are done per-pixel in the shader, so the baked
+      // colour only carries zones, belts and the polar hood.
       const latAbs = Math.abs(y);
-      const storm = smoothstep(0.68, 0.9, fbm(iceN, qx * 2.6, qy * 2.6, qz * 2.6, 4)) * (1 - smoothstep(0.5, 0.88, latAbs));
-      gc = mix(gc, pal.cityRgb, storm * 0.6);
       const hood = smoothstep(0.88, 1.0, latAbs);
       gc = mix(gc, pal.iceRgb, hood * 0.55);
       positions[i * 3] = x;
@@ -150,7 +169,30 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
       const ridge = ridged(shape, qx * frequency * 2.2, qy * frequency * 2.2, qz * frequency * 2.2, 4);
       const mountMask = smoothstep(0.02, 0.5, inland);
       const reliefScale = style === 'barren' ? 0.55 : 1.0;
-      const height = (Math.pow(inland, 1.55) * mountainAmp + ridge * ridgeAmp * mountMask) * 1.35 * reliefScale;
+      let height = (Math.pow(inland, 1.55) * mountainAmp + ridge * ridgeAmp * mountMask) * 1.35 * reliefScale;
+      // Craters: the bowl sinks, the rim stands proud, and the rim also picks
+      // up a bright ejecta tint further down.
+      let craterTint = 0;
+      if (style === 'barren') {
+        let hsum = 0;
+        let tsum = 0;
+        for (let k = 0; k < craters.length; k++) {
+          const cr = craters[k];
+          const dot = x * cr.x + y * cr.y + z * cr.z;
+          const d = Math.sqrt(Math.max(0, 2 - 2 * dot)) / cr.r; // 0 centre, 1 rim
+          if (d > 2.6) continue;
+          if (d < 1) {
+            const bowl = 1 - d * d;
+            hsum -= bowl * cr.depth;
+            tsum += bowl * cr.depth * 0.9;
+          }
+          const rim = Math.exp(-Math.pow((d - 1) * 4.2, 2));
+          hsum += rim * cr.depth * 0.45;
+          tsum -= rim * cr.depth * 0.6;
+        }
+        height = hsum * 0.026 + (fbm(iceN, x * 3, y * 3, z * 3, 2) - 0.5) * 0.0025;
+        craterTint = tsum;
+      }
       // Land always sits a hair above the ocean shell so coastlines stay crisp.
       radius = 1.0025 + height;
       maxHeight = Math.max(maxHeight, height);
@@ -163,10 +205,15 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
 
       if (style === 'barren') {
         // Airless rock: dusty greys, bright crater rims, no vegetation at all.
-        const cr = ridged(shape, qx * 1.7, qy * 1.7, qz * 1.7, 5);
         const basin = fbm(moistN, qx * 2.2, qy * 2.2, qz * 2.2, 3);
-        c = mix(pal.rockRgb, pal.dryRgb, 0.34 + 0.42 * basin);
-        c = mix(c, pal.iceRgb, smoothstep(0.72, 0.97, cr) * 0.45);
+        const dust = fbm(iceN, qx * 9, qy * 9, qz * 9, 3);
+        c = mix(pal.rockRgb, pal.dryRgb, 0.36 + 0.26 * basin);
+        c = mix(c, pal.dryRgb, dust * 0.12);
+        // bright rim + ejecta, dark floor
+        const bright = clamp(craterTint, 0, 1);
+        const dark = clamp(-craterTint, 0, 1);
+        c = mix(c, pal.iceRgb, bright * 0.5);
+        c = mix(c, [pal.rockRgb[0] * 0.55, pal.rockRgb[1] * 0.55, pal.rockRgb[2] * 0.55], dark * 0.75);
       } else if (style === 'lava') {
         // Cooled basalt plates with molten seams between them.
         const seam = ridged(shape, qx * frequency * 3.4, qy * frequency * 3.4, qz * frequency * 3.4, 3);

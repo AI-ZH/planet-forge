@@ -33,6 +33,20 @@ float fbm3(vec3 p) {
 }
 `;
 
+// One definition of the cloud field so the shell and the shadow it casts on the
+// ground can never drift apart.
+const CLOUD_FIELD = /* glsl */ `
+float cloudDensity(vec3 dir, float cover, float seed, float t, float band) {
+  vec3 dirS = vec3(dir.x, dir.y * (1.0 + band * 6.0), dir.z);
+  vec3 q = dirS * 4.6 + vec3(t * 0.02 * (1.0 + band * 2.0), 0.0, t * 0.009) + seed;
+  float warp = fbm3(q * 1.6);
+  float n = fbm3(q + warp * 1.35);
+  float b = mix(0.82, 1.0, smoothstep(0.95, 0.35, abs(dir.y)));
+  float threshold = 0.42 + (1.0 - cover) * 0.24;
+  return smoothstep(threshold, threshold + 0.22, n * b);
+}
+`;
+
 export const BACKGROUND_VS = /* glsl */ `#version 300 es
 in vec2 aPos;
 out vec2 vUv;
@@ -77,10 +91,12 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vColor;
 out float vElev;
+out vec3 vObj;
 
 void main() {
   vec4 world = uModel * vec4(aPos, 1.0);
   vWorld = world.xyz;
+  vObj = aPos;
   vNormal = normalize(uNormalMat * aNormal);
   vColor = aColor;
   vElev = aElev;
@@ -90,10 +106,12 @@ void main() {
 export const PLANET_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${CLOUD_FIELD}
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColor;
 in float vElev;
+in vec3 vObj;
 uniform vec3 uSunDir;
 uniform vec3 uCamPos;
 uniform vec3 uSkyColor;
@@ -104,6 +122,14 @@ uniform vec3 uGlowColor;
 uniform float uGlowStrength;
 uniform float uTime;
 uniform float uBump;
+uniform float uGas;
+uniform vec3 uSpotColor;
+uniform mat3 uCloudRel;
+uniform vec3 uSunCloud;
+uniform float uCloudCover;
+uniform float uCloudSeed;
+uniform float uCloudBand;
+uniform float uShadow;
 out vec4 fragColor;
 
 void main() {
@@ -130,9 +156,44 @@ void main() {
 
   vec3 sky = uSkyColor * 0.42 + vec3(0.06, 0.075, 0.11);
   vec3 ambient = mix(vec3(0.035, 0.04, 0.05), sky, N.y * 0.5 + 0.5);
-  vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35;
+  // Cloud shadow: look up the cloud deck along the sun ray and darken the
+  // ground it covers. Only the direct sun term is affected.
+  float shadow = 1.0;
+  if (uShadow > 0.001) {
+    vec3 cdir = normalize(uCloudRel * normalize(vObj));
+    vec3 towardSun = normalize(uSunCloud);
+    float cov = cloudDensity(normalize(cdir + towardSun * 0.06), uCloudCover, uCloudSeed, uTime, uCloudBand);
+    shadow = 1.0 - cov * uShadow;
+  }
+  vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35 * shadow;
 
   vec3 col = albedo * (ambient * uAmbient + sun);
+
+  // Gas giants: drifting anticyclones. They live in object space so they ride
+  // the planet's rotation, and their longitude advances slowly with uTime.
+  if (uGas > 0.5) {
+    vec3 gp = normalize(vObj);
+    float glat = asin(clamp(gp.y, -1.0, 1.0));
+    float glon = atan(gp.z, gp.x);
+    float lum = dot(col, vec3(0.33));
+    float spot = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      float slat = (fi - 1.0) * 0.5 + 0.08;
+      float speed = 0.09 + fi * 0.05;
+      float dlon = glon - (uTime * speed + fi * 2.1);
+      dlon = atan(sin(dlon), cos(dlon));
+      float dlat = glat - slat;
+      float e = pow(dlat / (0.1 + fi * 0.045), 2.0) * 2.0 + pow(dlon / (0.3 + fi * 0.14), 2.0);
+      // a ragged rim, so the oval never looks like a sticker
+      e *= 1.0 + 0.5 * (vnoise(vec3(glon * 4.0, glat * 22.0, 3.0)) - 0.5);
+      spot = max(spot, smoothstep(1.05, 0.15, e));
+    }
+    vec3 spotCol = uSpotColor * (0.5 + 1.0 * lum);
+    col = mix(col, spotCol, spot * 0.7);
+    // a darker collar makes the vortex read as a hole in the deck
+    col *= 1.0 - spot * 0.12;
+  }
 
   // soft sheen on grazing slopes
   float sheen = pow(1.0 - max(dot(N, V), 0.0), 4.0);
@@ -167,10 +228,12 @@ uniform mat4 uModel;
 uniform mat3 uNormalMat;
 out vec3 vWorld;
 out vec3 vNormal;
+out vec3 vObj;
 
 void main() {
   vec4 world = uModel * vec4(aPos, 1.0);
   vWorld = world.xyz;
+  vObj = aPos;
   vNormal = normalize(uNormalMat * aPos);
   gl_Position = uProj * uView * world;
 }`;
@@ -178,8 +241,10 @@ void main() {
 export const OCEAN_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${CLOUD_FIELD}
 in vec3 vWorld;
 in vec3 vNormal;
+in vec3 vObj;
 uniform vec3 uSunDir;
 uniform vec3 uCamPos;
 uniform vec3 uDeep;
@@ -188,6 +253,12 @@ uniform vec3 uSkyColor;
 uniform float uAmbient;
 uniform float uLava;
 uniform float uTime;
+uniform mat3 uCloudRel;
+uniform vec3 uSunCloud;
+uniform float uCloudCover;
+uniform float uCloudSeed;
+uniform float uCloudBand;
+uniform float uShadow;
 out vec4 fragColor;
 
 void main() {
@@ -211,8 +282,14 @@ void main() {
     return;
   }
 
+  float shadow = 1.0;
+  if (uShadow > 0.001) {
+    vec3 cdir = normalize(uCloudRel * normalize(vObj));
+    float cov = cloudDensity(normalize(cdir + normalize(uSunCloud) * 0.06), uCloudCover, uCloudSeed, uTime, uCloudBand);
+    shadow = 1.0 - cov * uShadow;
+  }
   vec3 col = mix(uDeep, uShallow, fres * 0.85);
-  col *= (0.16 * uAmbient + day * 1.05);
+  col *= (0.16 * uAmbient + day * 1.05 * shadow);
   col += uSkyColor * fres * 0.35;
 
   vec3 H = normalize(uSunDir + V);
@@ -240,6 +317,7 @@ void main() {
 export const CLOUD_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${CLOUD_FIELD}
 in vec3 vWorld;
 in vec3 vNormal;
 uniform vec3 uSunDir;
@@ -253,16 +331,7 @@ out vec4 fragColor;
 
 void main() {
   vec3 dir = normalize(vWorld);
-  // uBand squashes the field along latitude, turning puffy clouds into the
-  // long east-west streaks a gas giant actually has.
-  vec3 dirS = vec3(dir.x, dir.y * (1.0 + uBand * 6.0), dir.z);
-  vec3 q = dirS * 4.6 + vec3(uTime * 0.02 * (1.0 + uBand * 2.0), 0.0, uTime * 0.009) + uSeed;
-  float warp = fbm3(q * 1.6);
-  float n = fbm3(q + warp * 1.35);
-  // banding: fewer clouds directly over the poles
-  float band = mix(0.82, 1.0, smoothstep(0.95, 0.35, abs(dir.y)));
-  float threshold = 0.42 + (1.0 - uCover) * 0.24;
-  float cloud = smoothstep(threshold, threshold + 0.22, n * band);
+  float cloud = cloudDensity(dir, uCover, uSeed, uTime, uBand);
 
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorld);

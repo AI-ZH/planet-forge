@@ -134,7 +134,7 @@ export const PALETTES = [
     rock: '#7a5636',
     ice: '#fff6e4',
     sand: '#e6cf9e',
-    city: '#ffe2b0',
+    city: '#a8482a',
     atmosphere: '#ffc98a',
     cloud: '#fff2dd',
     ring: '#e8d3ac',

@@ -262,6 +262,15 @@ export class PlanetRenderer {
       gl.depthMask(true);
     }
 
+    // Values shared by the surface, the ocean and the cloud shell, so the
+    // shadow can never disagree with the clouds that cast it.
+    const styleNow = world.planet.style;
+    const cloudCoverEff = styleNow === 'barren' ? 0.0 : styleNow === 'gas' ? world.params.cloudCover * 0.45 : world.params.cloudCover;
+    const cloudBand = styleNow === 'gas' ? 0.9 : 0.0;
+    const cloudShadow = this.show.clouds && cloudCoverEff > 0.02 && styleNow !== 'gas' ? 0.62 : 0.0;
+    const cloudRel = mat3Of(rotationY(this.spin - this.cloudSpin));
+    const sunCloud = normalizeDir(transformDir(multiply(rotationY(-this.cloudSpin), rotationZ(-world.params.axialTilt)), sun));
+
     const model = multiply(rotationZ(world.params.axialTilt), rotationY(this.spin));
     const nmat = normalMatrix(model);
     const sunArr = new Float32Array(sun);
@@ -285,9 +294,17 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uAmbient'), ambient);
       const molten = world.planet.style === 'lava';
       gl.uniform3fv(prog.u('uGlowColor'), new Float32Array(molten ? pal.sandRgb : [0, 0, 0]));
-      gl.uniform1f(prog.u('uBump'), 1.0);
+      gl.uniform1f(prog.u('uBump'), styleNow === 'gas' ? 0.3 : 1.0);
       gl.uniform1f(prog.u('uGlowStrength'), molten ? 0.9 : 0.0);
       gl.uniform1f(prog.u('uTime'), this.time);
+      gl.uniform1f(prog.u('uGas'), styleNow === 'gas' ? 1.0 : 0.0);
+      gl.uniform3fv(prog.u('uSpotColor'), new Float32Array(hexRgb(pal.cityRgb)));
+      gl.uniformMatrix3fv(prog.u('uCloudRel'), false, cloudRel);
+      gl.uniform3fv(prog.u('uSunCloud'), new Float32Array(sunCloud));
+      gl.uniform1f(prog.u('uCloudCover'), cloudCoverEff);
+      gl.uniform1f(prog.u('uCloudSeed'), world.params.cloudSeed);
+      gl.uniform1f(prog.u('uCloudBand'), cloudBand);
+      gl.uniform1f(prog.u('uShadow'), cloudShadow);
       gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
     }
 
@@ -309,6 +326,12 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uAmbient'), ambient);
       gl.uniform1f(prog.u('uLava'), world.planet.style === 'lava' ? 1.0 : 0.0);
       gl.uniform1f(prog.u('uTime'), this.time);
+      gl.uniformMatrix3fv(prog.u('uCloudRel'), false, cloudRel);
+      gl.uniform3fv(prog.u('uSunCloud'), new Float32Array(sunCloud));
+      gl.uniform1f(prog.u('uCloudCover'), cloudCoverEff);
+      gl.uniform1f(prog.u('uCloudSeed'), world.params.cloudSeed);
+      gl.uniform1f(prog.u('uCloudBand'), cloudBand);
+      gl.uniform1f(prog.u('uShadow'), cloudShadow);
       gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
       gl.disable(gl.BLEND);
     }
@@ -348,12 +371,10 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uSunDir'), sunArr);
       gl.uniform3fv(prog.u('uCamPos'), eyeArr);
       gl.uniform3fv(prog.u('uTint'), new Float32Array(hexRgb(pal.cloudRgb)));
-      const cstyle = world.planet.style;
-      const cover = cstyle === 'barren' ? 0.0 : cstyle === 'gas' ? world.params.cloudCover * 0.45 : world.params.cloudCover;
-      gl.uniform1f(prog.u('uCover'), cover);
+      gl.uniform1f(prog.u('uCover'), cloudCoverEff);
       gl.uniform1f(prog.u('uTime'), this.time);
       gl.uniform1f(prog.u('uSeed'), world.params.cloudSeed);
-      gl.uniform1f(prog.u('uBand'), cstyle === 'gas' ? 0.9 : 0.0);
+      gl.uniform1f(prog.u('uBand'), cloudBand);
       gl.drawElements(gl.TRIANGLES, this.cloudMesh.count, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -430,4 +451,21 @@ export class PlanetRenderer {
 function hexRgb(rgb) {
   if (!rgb) return [0, 0, 0];
   return [rgb[0], rgb[1], rgb[2]];
+}
+// 3x3 slice of a column-major mat4, for uniforms that only need rotation.
+function mat3Of(m) {
+  return new Float32Array([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]);
+}
+
+function transformDir(m, v) {
+  return [
+    m[0] * v[0] + m[4] * v[1] + m[8] * v[2],
+    m[1] * v[0] + m[5] * v[1] + m[9] * v[2],
+    m[2] * v[0] + m[6] * v[1] + m[10] * v[2],
+  ];
+}
+
+function normalizeDir(v) {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
 }
