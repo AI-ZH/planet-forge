@@ -55,11 +55,14 @@ function buildWorld({ veilMs = 0 } = {}) {
     rings: state.layers.rings,
     moons: state.layers.moons,
   });
+  // Airless worlds are read through their craters, so give them one extra
+  // subdivision: rims stay sharp instead of melting into soft bumps.
+  const detail = palette.style === 'barren' ? Math.min(7, state.resolution + 1) : state.resolution;
   const planet = generatePlanet({
     seed: state.seed,
     paletteId: state.paletteId,
     palette,
-    resolution: state.resolution,
+    resolution: detail,
     params,
   });
   const world = { planet, params, palette: planet.palette, stats: planet.stats };

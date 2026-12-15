@@ -35,6 +35,28 @@ float fbm3(vec3 p) {
 
 // One definition of the cloud field so the shell and the shadow it casts on the
 // ground can never drift apart.
+// Shadow cast by the ring plane: intersect the sun ray with the plane, ask the
+// ring's own banding how opaque it is there, and dim the surface under it.
+const RING_SHADE = /* glsl */ `
+float ringShadow(vec3 worldPos, vec3 sunDir, mat3 ringInv, vec3 ring) {
+  if (ring.y <= ring.x) return 1.0;
+  vec3 p = ringInv * worldPos;
+  vec3 s = ringInv * sunDir;
+  if (abs(s.y) < 1e-4) return 1.0;
+  float t = -p.y / s.y;
+  if (t <= 0.0) return 1.0;
+  vec3 q = p + s * t;
+  float u = (length(q.xz) - ring.x) / (ring.y - ring.x);
+  if (u < 0.0 || u > 1.0) return 1.0;
+  // Low-frequency banding only: fine stripes alias into moiré on the sphere.
+  float bands = 0.5 + 0.5 * sin(u * 7.0 - 0.8);
+  float alpha = 0.34 + 0.4 * bands;
+  alpha *= 1.0 - 0.9 * exp(-pow((u - 0.62) / 0.06, 2.0));  // Cassini-style gap
+  alpha *= smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.94, u);
+  return 1.0 - clamp(alpha, 0.0, 1.0) * ring.z * 2.8;
+}
+`;
+
 const CLOUD_FIELD = /* glsl */ `
 float cloudDensity(vec3 dir, float cover, float seed, float t, float band) {
   vec3 dirS = vec3(dir.x, dir.y * (1.0 + band * 6.0), dir.z);
@@ -107,6 +129,7 @@ export const PLANET_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
 ${CLOUD_FIELD}
+${RING_SHADE}
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColor;
@@ -130,6 +153,9 @@ uniform float uCloudCover;
 uniform float uCloudSeed;
 uniform float uCloudBand;
 uniform float uShadow;
+uniform mat3 uRingInv;
+uniform vec3 uRing;
+uniform float uRingOn;
 out vec4 fragColor;
 
 void main() {
@@ -165,6 +191,7 @@ void main() {
     float cov = cloudDensity(normalize(cdir + towardSun * 0.06), uCloudCover, uCloudSeed, uTime, uCloudBand);
     shadow = 1.0 - cov * uShadow;
   }
+  if (uRingOn > 0.5) shadow *= ringShadow(vWorld, uSunDir, uRingInv, uRing);
   vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35 * shadow;
 
   vec3 col = albedo * (ambient * uAmbient + sun);
@@ -176,22 +203,32 @@ void main() {
     float glat = asin(clamp(gp.y, -1.0, 1.0));
     float glon = atan(gp.z, gp.x);
     float lum = dot(col, vec3(0.33));
+    // Zonal shear and churn drag the deck around, so ovals stretch, tear and
+    // stitch back together instead of sitting there like decals.
+    float shear = fbm3(vec3(glon * 1.3, glat * 3.6, uTime * 0.015)) - 0.5;
+    float churn = fbm3(vec3(glon * 2.4 + 7.0, glat * 6.5, uTime * 0.025));
+    float wlon = glon + shear * 0.55;
+    float wlat = glat + (churn - 0.5) * 0.08;
     float spot = 0.0;
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
       float slat = (fi - 1.0) * 0.5 + 0.08;
       float speed = 0.09 + fi * 0.05;
-      float dlon = glon - (uTime * speed + fi * 2.1);
+      float dlon = wlon - (uTime * speed + fi * 2.1);
       dlon = atan(sin(dlon), cos(dlon));
-      float dlat = glat - slat;
-      float e = pow(dlat / (0.1 + fi * 0.045), 2.0) * 2.0 + pow(dlon / (0.3 + fi * 0.14), 2.0);
-      // a ragged rim, so the oval never looks like a sticker
-      e *= 1.0 + 0.5 * (vnoise(vec3(glon * 4.0, glat * 22.0, 3.0)) - 0.5);
-      spot = max(spot, smoothstep(1.05, 0.15, e));
+      float dlat = wlat - slat;
+      // each oval breathes: swells, holds, then thins out again
+      float pulse = 0.62 + 0.38 * sin(uTime * (0.11 + fi * 0.04) + fi * 1.9);
+      float e = pow(dlat / ((0.1 + fi * 0.045) * pulse), 2.0) * 2.0
+              + pow(dlon / ((0.3 + fi * 0.14) * pulse), 2.0);
+      e *= 1.0 + 0.55 * (vnoise(vec3(wlon * 4.0, wlat * 22.0, 3.0)) - 0.5);
+      float m = smoothstep(1.05, 0.15, e);
+      // holes wander through the deck and pinch the oval into lobes
+      m *= mix(0.2, 1.0, smoothstep(0.36, 0.62, churn));
+      spot = max(spot, m * (0.5 + 0.5 * pulse));
     }
     vec3 spotCol = uSpotColor * (0.5 + 1.0 * lum);
     col = mix(col, spotCol, spot * 0.7);
-    // a darker collar makes the vortex read as a hole in the deck
     col *= 1.0 - spot * 0.12;
   }
 
@@ -242,6 +279,7 @@ export const OCEAN_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
 ${CLOUD_FIELD}
+${RING_SHADE}
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vObj;
@@ -259,6 +297,9 @@ uniform float uCloudCover;
 uniform float uCloudSeed;
 uniform float uCloudBand;
 uniform float uShadow;
+uniform mat3 uRingInv;
+uniform vec3 uRing;
+uniform float uRingOn;
 out vec4 fragColor;
 
 void main() {
@@ -288,6 +329,7 @@ void main() {
     float cov = cloudDensity(normalize(cdir + normalize(uSunCloud) * 0.06), uCloudCover, uCloudSeed, uTime, uCloudBand);
     shadow = 1.0 - cov * uShadow;
   }
+  if (uRingOn > 0.5) shadow *= ringShadow(vWorld, uSunDir, uRingInv, uRing);
   vec3 col = mix(uDeep, uShallow, fres * 0.85);
   col *= (0.16 * uAmbient + day * 1.05 * shadow);
   col += uSkyColor * fres * 0.35;
@@ -402,6 +444,7 @@ uniform vec3 uColor;
 uniform vec3 uSunDir;
 uniform float uOpacity;
 uniform float uSeed;
+uniform float uEclipse;
 out vec4 fragColor;
 
 void main() {
@@ -411,7 +454,15 @@ void main() {
   // Cassini-style gaps
   alpha *= smoothstep(0.0, 0.06, vRad) * smoothstep(1.0, 0.92, vRad);
   alpha *= 0.35 + 0.65 * smoothstep(0.42, 0.47, vRad);
+  // Planet shadow falling on the rings: the planet sits at the origin with
+  // radius 1, so this is the distance from the sun ray to the centre.
   float light = 0.55 + 0.45 * abs(dot(normalize(vWorld), uSunDir));
+  if (uEclipse > 0.5) {
+    float pdot = dot(vWorld, uSunDir);
+    float perp = length(vWorld - uSunDir * pdot);
+    float shadowed = step(pdot, 0.0) * (1.0 - smoothstep(0.9, 1.12, perp));
+    light *= mix(1.0, 0.16, shadowed);
+  }
   fragColor = vec4(uColor * light, alpha * uOpacity);
 }`;
 

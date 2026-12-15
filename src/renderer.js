@@ -269,6 +269,15 @@ export class PlanetRenderer {
     const cloudBand = styleNow === 'gas' ? 0.9 : 0.0;
     const cloudShadow = this.show.clouds && cloudCoverEff > 0.02 && styleNow !== 'gas' ? 0.62 : 0.0;
     const cloudRel = mat3Of(rotationY(this.spin - this.cloudSpin));
+
+    // Ring shadow: the ring plane is a flat disc, so the shadow is a plane
+    // intersection in the ring's own frame.
+    const ringP = world.params.ring;
+    const ringOn = this.show.rings && !!this.ringMesh && !!world.params.hasRings;
+    const ringInv = ringOn
+      ? mat3Of(multiply(multiply(rotationX(-ringP.tilt), rotationY(-this.spin * 0.1)), rotationZ(-world.params.axialTilt)))
+      : IDENT3;
+    const ringVec = ringOn ? [ringP.inner, ringP.outer, ringP.opacity] : [0, 0, 0];
     const sunCloud = normalizeDir(transformDir(multiply(rotationY(-this.cloudSpin), rotationZ(-world.params.axialTilt)), sun));
 
     const model = multiply(rotationZ(world.params.axialTilt), rotationY(this.spin));
@@ -305,6 +314,9 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uCloudSeed'), world.params.cloudSeed);
       gl.uniform1f(prog.u('uCloudBand'), cloudBand);
       gl.uniform1f(prog.u('uShadow'), cloudShadow);
+      gl.uniformMatrix3fv(prog.u('uRingInv'), false, ringInv);
+      gl.uniform3fv(prog.u('uRing'), new Float32Array(ringVec));
+      gl.uniform1f(prog.u('uRingOn'), ringOn ? 1.0 : 0.0);
       gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
     }
 
@@ -332,6 +344,9 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uCloudSeed'), world.params.cloudSeed);
       gl.uniform1f(prog.u('uCloudBand'), cloudBand);
       gl.uniform1f(prog.u('uShadow'), cloudShadow);
+      gl.uniformMatrix3fv(prog.u('uRingInv'), false, ringInv);
+      gl.uniform3fv(prog.u('uRing'), new Float32Array(ringVec));
+      gl.uniform1f(prog.u('uRingOn'), ringOn ? 1.0 : 0.0);
       gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
       gl.disable(gl.BLEND);
     }
@@ -352,6 +367,7 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uSunDir'), sunArr);
       gl.uniform1f(prog.u('uOpacity'), world.params.ring.opacity);
       gl.uniform1f(prog.u('uSeed'), world.params.ring.seed);
+      gl.uniform1f(prog.u('uEclipse'), 1.0);
       gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -452,6 +468,8 @@ function hexRgb(rgb) {
   if (!rgb) return [0, 0, 0];
   return [rgb[0], rgb[1], rgb[2]];
 }
+const IDENT3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
 // 3x3 slice of a column-major mat4, for uniforms that only need rotation.
 function mat3Of(m) {
   return new Float32Array([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]);

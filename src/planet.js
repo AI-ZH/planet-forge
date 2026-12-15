@@ -179,8 +179,9 @@ export function generatePlanet({ seed, paletteId, palette, resolution = 6, param
         for (let k = 0; k < craters.length; k++) {
           const cr = craters[k];
           const dot = x * cr.x + y * cr.y + z * cr.z;
+          // Cheap reject before the square root: chord^2 = 2 - 2 dot.
+          if (dot < 1 - 3.4 * cr.r * cr.r) continue;
           const d = Math.sqrt(Math.max(0, 2 - 2 * dot)) / cr.r; // 0 centre, 1 rim
-          if (d > 2.6) continue;
           if (d < 1) {
             const bowl = 1 - d * d;
             hsum -= bowl * cr.depth;
