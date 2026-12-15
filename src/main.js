@@ -95,6 +95,9 @@ function updateStats(stats) {
   $('#stat-land').textContent = gas ? '—' : `${Math.round(stats.landFraction * 100)}%`;
   $('#stat-peak').textContent = gas ? '—' : `${stats.peakKm.toLocaleString()} km`;
   $('#stat-tris').textContent = stats.triangles.toLocaleString();
+  const moons = currentWorld?.params?.moonCount ?? 0;
+  $('#stat-moons-row').hidden = moons === 0;
+  $('#stat-moons').textContent = moons ? `×${moons}` : '';
 }
 
 /* --------------------------------------------------------------------- url */
@@ -271,8 +274,8 @@ seedInput.addEventListener('change', () => {
 function nextSeed() {
   state.seed = randomSeed();
   seedInput.value = state.seed;
+  renderer.userZoomed = false;
   buildWorld();
-  renderer.camera.target = 4.5;
 }
 
 $('#btn-random').addEventListener('click', nextSeed);

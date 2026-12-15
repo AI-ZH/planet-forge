@@ -144,10 +144,14 @@ export class PlanetRenderer {
       this.ringMesh = makeMesh(gl, g.positions, g.indices, { aRad: { data: g.rad, size: 1 } });
     }
 
+    if (!this.userZoomed) this.camera.target = this.systemDistance(world);
+
     this.moonMeshes = [];
     for (let i = 0; i < world.params.moonCount; i++) {
       const m = world.params.moons[i];
-      const data = generateMoon(m.radius, m.tint);
+      // The mesh is built as a unit sphere: the model matrix carries the radius,
+      // so the drawn moon matches the radius its shadow is cast with.
+      const data = generateMoon(1, m.tint);
       this.moonMeshes.push({
         mesh: makeMesh(gl, data.positions, data.indices, {
           aNormal: { data: data.normals, size: 3 },
@@ -186,7 +190,24 @@ export class PlanetRenderer {
   }
 
   zoom(delta) {
+    this.userZoomed = true;
     this.camera.target = clamp(this.camera.target * (1 + delta), 1.55, 9.0);
+  }
+
+  // Worlds with moons read better as a system: pull back until the outermost
+  // orbit sits inside the frame, so the satellites are actually on screen.
+  systemDistance(world) {
+    if (!world || !world.params.moonCount) return 4.5;
+    let far = 1.6;
+    for (let i = 0; i < world.params.moonCount; i++) {
+      const m = world.params.moons[i];
+      far = Math.max(far, m.distance + m.radius);
+    }
+    const { width, height } = this.canvas;
+    const aspect = width && height ? width / height : 1;
+    const fov = (36 * Math.PI) / 180;
+    const half = Math.tan(fov / 2) * Math.min(1, aspect);
+    return clamp(far / (0.86 * half), 4.5, 9.0);
   }
 
   sunDirection() {

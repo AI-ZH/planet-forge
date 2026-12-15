@@ -36,7 +36,7 @@ export function deriveParams(seed, overrides = {}) {
   const baseMoonCount = rng() < 0.18 ? 0 : rng() < 0.72 ? 1 : 2;
   const moons = Array.from({ length: 2 }, (_, i) => ({
     radius: 0.09 + rng() * 0.07,
-    distance: 1.9 + i * 0.75 + rng() * 0.35,
+    distance: 1.82 + i * 0.55 + rng() * 0.3,
     speed: 0.12 + rng() * 0.22,
     inclination: (rng() < 0.5 ? -1 : 1) * (0.16 + rng() * 0.22),
     phase: rng() * Math.PI * 2,
