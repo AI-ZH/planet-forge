@@ -579,25 +579,50 @@ input[type="range"]::-moz-range-thumb {
     top: auto;
     left: 0; right: 0; bottom: 0;
     width: 100%;
-    max-height: 60vh;
+    height: 60vh;              /* fallback first, dvh wins where supported */
+    height: 60dvh;
+    max-height: 60dvh;
     border-radius: 20px 20px 0 0;
-    padding: 10px 16px calc(18px + env(safe-area-inset-bottom));
-    transform: translateY(102%);
-    transition: transform .32s cubic-bezier(.22, .61, .36, 1);
+    padding: 0 16px calc(18px + env(safe-area-inset-bottom));
+    transform: translateY(calc(100% + 24px));
+    transition: transform .34s cubic-bezier(.32, .72, 0, 1),
+                height .28s cubic-bezier(.32, .72, 0, 1),
+                max-height .28s cubic-bezier(.32, .72, 0, 1);
+    overscroll-behavior: contain;
+    will-change: transform;
     z-index: 25;
     border-bottom: none;
   }
   .panel.open { transform: translateY(0); }
+  .panel.dragging { transition: none; }
+  .panel.dragging .panel-handle::after { background: rgba(255, 255, 255, .6); }
   .panel.open.fab-none { }
   .fab.hidden { opacity: 0; pointer-events: none; }
+  /* Always reachable: the grip stays pinned while the sheet scrolls under it. */
   .panel-handle {
     display: block;
+    position: sticky;
+    top: 0;
+    z-index: 3;
     touch-action: none;
     cursor: grab;
-    width: 40px; height: 4px;
+    height: 34px;
+    margin: 0 -16px 8px;
+    padding: 12px 0 0;
+    /* solid enough that the list scrolling under it never shows through */
+    background: rgba(9, 12, 20, .94);
+    backdrop-filter: blur(20px) saturate(1.1);
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .05);
+  }
+  .panel-handle::after {
+    content: '';
+    display: block;
+    width: 44px; height: 4px;
+    margin: 0 auto;
     border-radius: 4px;
-    background: rgba(255, 255, 255, .22);
-    margin: 2px auto 12px;
+    background: rgba(255, 255, 255, .26);
+    transition: background .2s ease;
   }
   .fab { display: grid; }
   .fab {
