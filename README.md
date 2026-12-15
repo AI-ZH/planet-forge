@@ -4,7 +4,7 @@
 One seed in, a whole world out — oceans, continents, snow lines, rings, moons and city lights on the night side.
 
 <p align="center">
-  <img src="assets/og.png" alt="Planet Forge — procedural 3D planets, forged from a single seed" width="880">
+  <img src="assets/demo.gif" alt="Four worlds turning in Planet Forge: a ringed ocean world, a gas giant, a lava world and a lunar eclipse" width="880">
 </p>
 
 <p align="center">
@@ -23,9 +23,10 @@ One seed in, a whole world out — oceans, continents, snow lines, rings, moons 
 <p align="center"><b><a href="https://ai-zh.github.io/planet-forge/">Open Planet Forge →</a></b><br>
 <sub>no install · no sign-up · no API key · runs on your phone</sub></p>
 
-<p align="center">
-  <img src="assets/hero.png" alt="A frozen world with rings — seed sunlit-wander-158" width="100%">
-</p>
+<p align="center"><sub>Everything above is raw output from the app — no compositing, no post-processing.<br>
+A ringed ocean world with three moons · a gas giant · a lava world · a lunar eclipse.</sub></p>
+
+<p align="center">If one of these worlds is worth keeping, a ⭐ helps the next person find Planet Forge.</p>
 
 
 ---
@@ -33,7 +34,7 @@ One seed in, a whole world out — oceans, continents, snow lines, rings, moons 
 ## Why it exists
 
 Most "planet generators" are either heavy Unity projects, paid SaaS toys, or a shader demo with one slider.
-Planet Forge tries to be the fun middle ground: **a complete little world-building toy in ~2,000 lines of vanilla JavaScript**, with zero dependencies, no build step and no backend.
+Planet Forge tries to be the fun middle ground: **a complete little world-building toy in about 4,100 lines of vanilla JavaScript**, with zero dependencies, no build step and no backend.
 
 Everything is deterministic. The same seed produces the same planet, forever, on any device — so every world is a link you can share.
 
