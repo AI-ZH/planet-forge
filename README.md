@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.11** — the export is a share card now, not a naked sphere: every saved PNG carries a caption band with the seed, the world type, land and peak figures, the slider values that made it, and the URL — so a screenshot in a group chat is reproducible instead of just pretty. The frame is trimmed vertically on tall screens so the card stays poster-shaped, and the whole thing falls back to the raw frame if canvas composition is unavailable.
+
 **1.10** — the controls sheet behaves like a real bottom sheet: drag it down from the handle (or from the top of its list) and it follows your finger, then dismisses past a short throw, or springs back if you change your mind. And the world gallery keeps its header pinned, so Close and Shuffle stay reachable no matter how far you scroll through the random worlds.
 
 **1.9** — the phone sheet stops covering the planet: opening the controls now lifts the frame and eases out a touch, so the world you are editing stays visible in the strip above the sheet instead of hiding behind it, and the sheet itself is capped shorter. Everything still fits a 390 px viewport with no page scroll — the readout and the controls button stay inside the fold.
