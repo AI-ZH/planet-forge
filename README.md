@@ -49,7 +49,7 @@ Paste that anywhere and the recipient sees *this* world, not a random one.
 - 🪐 **Dress it up** — rings, up to two moons, drifting clouds, an atmospheric halo, city lights that appear on the dark side.
 - 🎨 **Eleven world types** — Terra, Verdant, Arid, Cryo, Ember, Nebula, Pelagic, Toxic, **Gas giant**, **Molten** and **Airless**.
 - 🔗 **Share the exact world** — the URL contains the seed and every slider. Send a link, get the same planet back.
-- 📸 **Export** a 2× PNG screenshot, or a `.glb` mesh you can drop into Blender / three.js / Unity.
+- 📸 **Export** a share card — the frame plus its seed, land and peak figures and the slider values that made it — or a `.glb` mesh you can drop into Blender / three.js / Unity.
 - 🖼️ **Explore mode** — a wall of 12 random worlds; click one and it becomes yours.
 - 🗣️ **Ten languages** — auto-detected from the browser, switchable at any time, remembered locally.
 - ⌨️ **Keyboard-first** — `Space` for a new world, `H` for a clean view, `1`–`9` and `0` to switch world types.
