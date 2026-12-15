@@ -246,6 +246,13 @@ export class PlanetRenderer {
     const sun = this.sunDirection();
     const pal = world.palette;
     const sky = hexRgb(pal.atmosphereRgb);
+    // What the planet throws back at its moons: mostly its air colour, warmed
+    // by the ground so the bounce does not read as pure cyan.
+    const shine = new Float32Array([
+      sky[0] * 0.62 + 0.1 * 0.38,
+      sky[1] * 0.62 + 0.11 * 0.38,
+      sky[2] * 0.62 + 0.13 * 0.38,
+    ]);
 
     gl.viewport(0, 0, w, h);
     gl.clearColor(0.005, 0.006, 0.012, 1);
@@ -362,6 +369,7 @@ export class PlanetRenderer {
       gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
       gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
       gl.uniform1f(prog.u('uDim'), 1.0);
+      gl.uniform1f(prog.u('uShine'), 0.0);
       gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
     }
 
@@ -461,7 +469,11 @@ export class PlanetRenderer {
           const perp = Math.hypot(pos[0] - sun[0] * along, pos[1] - sun[1] * along, pos[2] - sun[2] * along);
           dim = 1.0 - 0.88 * (1 - smoothstep(0.88, 1.18, perp));
         }
-        const mm = multiply(translationMatrix(pos[0], pos[1], pos[2]), scaleMatrix(s.radius));
+        // Tidally locked: the same face always looks at the planet, with a small
+        // libration so the terrain breathes instead of standing still.
+        const lock = -(s.phase + this.time * s.speed) + Math.sin(this.time * 0.21 + s.tint * 6.28) * 0.11;
+        const mm = multiply(translationMatrix(pos[0], pos[1], pos[2]),
+          multiply(rotationY(lock), scaleMatrix(s.radius)));
         moon.mesh.bind(prog);
         gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
         gl.uniformMatrix4fv(prog.u('uView'), false, view);
@@ -480,6 +492,11 @@ export class PlanetRenderer {
         gl.uniform3f(prog.u('uMoonB'), 0, 0, 0);
         gl.uniform2f(prog.u('uMoonR'), 0, 0);
         gl.uniform1f(prog.u('uDim'), dim);
+        // Light bouncing off the planet, from the moon's point of view.
+        const plen = Math.hypot(pos[0], pos[1], pos[2]) || 1;
+        gl.uniform3f(prog.u('uShineDir'), -pos[0] / plen, -pos[1] / plen, -pos[2] / plen);
+        gl.uniform3fv(prog.u('uShineColor'), shine);
+        gl.uniform1f(prog.u('uShine'), 0.5);
         gl.drawElements(gl.TRIANGLES, moon.mesh.count, gl.UNSIGNED_INT, 0);
       }
     }

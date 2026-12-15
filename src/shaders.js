@@ -174,6 +174,9 @@ uniform vec3 uMoonA;
 uniform vec3 uMoonB;
 uniform vec2 uMoonR;
 uniform float uDim;
+uniform vec3 uShineDir;
+uniform vec3 uShineColor;
+uniform float uShine;
 out vec4 fragColor;
 
 void main() {
@@ -215,6 +218,13 @@ void main() {
   vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35 * shadow * uDim;
 
   vec3 col = albedo * (ambient * uAmbient + sun);
+
+  // Planetshine: a moon's dark side is lit by the world it circles, so the
+  // limb facing the planet picks up a dim bounce instead of going dead black.
+  if (uShine > 0.001) {
+    float facing = max(dot(N, uShineDir), 0.0);
+    col += albedo * uShineColor * (facing * facing * uShine) * uDim;
+  }
 
   // Gas giants: drifting anticyclones. They live in object space so they ride
   // the planet's rotation, and their longitude advances slowly with uTime.
