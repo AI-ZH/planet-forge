@@ -426,6 +426,10 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uEclipse'), 1.0);
       gl.uniform3fv(prog.u('uCamPos'), eyeArr);
       gl.uniform3fv(prog.u('uRingNormal'), new Float32Array(normalizeDir(transformDir(m, [0, 1, 0]))));
+      // Moons shadow the sheet too, not just the planet.
+      gl.uniform3f(prog.u('uMoonA'), moonPosArr[0], moonPosArr[1], moonPosArr[2]);
+      gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
+      gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
       gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.disable(gl.BLEND);

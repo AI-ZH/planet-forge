@@ -474,6 +474,7 @@ void main() {
 export const RING_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${MOON_SHADE}
 in float vRad;
 in vec3 vWorld;
 uniform vec3 uColor;
@@ -483,6 +484,9 @@ uniform float uSeed;
 uniform float uEclipse;
 uniform vec3 uCamPos;
 uniform vec3 uRingNormal;
+uniform vec3 uMoonA;
+uniform vec3 uMoonB;
+uniform vec2 uMoonR;
 out vec4 fragColor;
 
 void main() {
@@ -511,6 +515,9 @@ void main() {
     float shadowed = step(pdot, 0.0) * (1.0 - smoothstep(0.9, 1.12, perp));
     light *= mix(1.0, 0.16, shadowed);
   }
+  // A moon crossing between the sun and the sheet punches a shadow through it.
+  light *= moonShadow(vWorld, uSunDir, uMoonA, uMoonR.x);
+  light *= moonShadow(vWorld, uSunDir, uMoonB, uMoonR.y);
   fragColor = vec4(uColor * light, alpha * uOpacity);
 }`;
 
