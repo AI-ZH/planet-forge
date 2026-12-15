@@ -6,6 +6,7 @@ import { PALETTES, getPalette, hexToRgb } from './palettes.js';
 import { randomSeed, seedOfDay } from './seeds.js';
 import { LANGS, detectLang, translate, normalizeLang } from './i18n.js';
 import { exportGLB, downloadBlob, downloadDataURL } from './export.js';
+import { composeCard } from './card.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -90,7 +91,10 @@ function scheduleRebuild(delay = 130) {
   rebuildTimer = setTimeout(() => buildWorld(), delay);
 }
 
+let lastStats = null;
+
 function updateStats(stats) {
+  lastStats = stats;
   const gas = currentWorld?.planet?.style === 'gas';
   $('#stat-land').textContent = gas ? '—' : `${Math.round(stats.landFraction * 100)}%`;
   $('#stat-peak').textContent = gas ? '—' : `${stats.peakKm.toLocaleString()} km`;
@@ -410,9 +414,51 @@ async function share() {
   }
 }
 
-function savePNG() {
-  const url = renderer.capturePNG(2);
-  downloadDataURL(`planet-forge-${slug(state.seed)}.png`, url);
+function cardSpec() {
+  const gas = currentWorld?.planet?.style === 'gas';
+  const s = lastStats || {};
+  const stats = [];
+  if (!gas) {
+    stats.push(`${t('land')} ${Math.round((s.landFraction ?? 0) * 100)}%`);
+    stats.push(`${t('peak')} ${Math.round(s.peakKm ?? 0).toLocaleString()} km`);
+  }
+  const moons = currentWorld?.params?.moonCount ?? 0;
+  if (moons) stats.push(`${t('moons')} ×${moons}`);
+  return {
+    seed: state.seed,
+    type: t(`palette_${state.paletteId}`),
+    stats: stats.join('   ·   '),
+    params: [
+      `${t('water')} ${state.sliders.water}`,
+      `${t('relief')} ${state.sliders.relief}`,
+      `${t('continents')} ${state.sliders.continents}`,
+      `${t('clouds')} ${state.sliders.clouds}`,
+      `${t('sun')} ${state.sliders.sun}`,
+    ].join('  ·  '),
+    url: /localhost|127\.0\.0\.1/.test(location.host)
+      ? 'ai-zh.github.io/planet-forge'
+      : location.host + location.pathname.replace(/index\.html$/, ''),
+    tagline: '',
+  };
+}
+
+async function savePNG() {
+  const scale = Math.max(1, Math.min(3, 1500 / Math.max(320, canvas.clientWidth)));
+  const dataUrl = renderer.capturePNG(scale);
+  let card = null;
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+    card = composeCard(img, cardSpec());
+  } catch (err) {
+    card = null;
+  }
+  const out = card ? card.toDataURL('image/png') : dataUrl;
+  downloadDataURL(`planet-forge-${slug(state.seed)}.png`, out);
 }
 
 function saveGLB() {
