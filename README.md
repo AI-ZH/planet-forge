@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.12** — double tap puts the view back. Spin the world askew and a quick double tap (double click with a mouse) eases the camera home to the framing a world opens with, and drops any manual zoom with it. A drag is never counted as a tap, so orbiting cannot reset you by accident, and the return is a half-second ease rather than a cut.
+
 **1.11** — the export is a share card now, not a naked sphere: every saved PNG carries a caption band with the seed, the world type, land and peak figures, the slider values that made it, and the URL — so a screenshot in a group chat is reproducible instead of just pretty. The frame is trimmed vertically on tall screens so the card stays poster-shaped, and the whole thing falls back to the raw frame if canvas composition is unavailable.
 
 **1.10** — the controls sheet behaves like a real bottom sheet: drag it down from the handle (or from the top of its list) and it follows your finger, then dismisses past a short throw, or springs back if you change your mind. And the world gallery keeps its header pinned, so Close and Shuffle stay reachable no matter how far you scroll through the random worlds.
