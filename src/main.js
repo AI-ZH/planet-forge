@@ -591,6 +591,37 @@ const narrowQuery = window.matchMedia('(max-width: 900px)');
 function syncSheet() {
   renderer.sheetInsetTarget = narrowQuery.matches && panel.classList.contains('open') ? 1 : 0;
 }
+// Swipe the sheet down to dismiss it, the way a native bottom sheet behaves.
+const drag = { active: false, startY: 0, dy: 0, id: null };
+panel.addEventListener('pointerdown', (e) => {
+  if (!narrowQuery.matches || !panel.classList.contains('open')) return;
+  const onHandle = !!e.target.closest('.panel-handle');
+  if (!onHandle && panel.scrollTop > 0) return;
+  drag.active = true;
+  drag.startY = e.clientY;
+  drag.dy = 0;
+  drag.id = e.pointerId;
+  panel.style.transition = 'none';
+  try { panel.setPointerCapture(e.pointerId); } catch (_) {}
+});
+panel.addEventListener('pointermove', (e) => {
+  if (!drag.active || e.pointerId !== drag.id) return;
+  drag.dy = Math.max(0, e.clientY - drag.startY);
+  panel.style.transform = `translateY(${drag.dy}px)`;
+});
+function endDrag(e) {
+  if (!drag.active || (e && e.pointerId !== drag.id)) return;
+  drag.active = false;
+  panel.style.transition = '';
+  panel.style.transform = '';
+  if (drag.dy > 90) {
+    panel.classList.remove('open');
+    syncSheet();
+  }
+  drag.dy = 0;
+}
+panel.addEventListener('pointerup', endDrag);
+panel.addEventListener('pointercancel', endDrag);
 $('#fab-panel').addEventListener('click', () => { panel.classList.toggle('open'); syncSheet(); });
 $('#panel-handle').addEventListener('click', () => { panel.classList.toggle('open'); syncSheet(); });
 narrowQuery.addEventListener('change', syncSheet);
