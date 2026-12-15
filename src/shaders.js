@@ -46,7 +46,7 @@ float moonShadow(vec3 p, vec3 sunDir, vec3 centre, float radius) {
   float t = dot(toMoon, sunDir);
   if (t <= 0.0) return 1.0;
   float d = length(toMoon - sunDir * t);
-  return smoothstep(radius * 0.62, radius * 1.75, d);
+  return smoothstep(radius * 0.85, radius * 1.45, d);
 }
 `;
 

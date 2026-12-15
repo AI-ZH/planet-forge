@@ -38,7 +38,7 @@ export function deriveParams(seed, overrides = {}) {
     radius: 0.09 + rng() * 0.07,
     distance: 1.9 + i * 0.75 + rng() * 0.35,
     speed: 0.12 + rng() * 0.22,
-    inclination: (rng() - 0.5) * 0.5,
+    inclination: (rng() < 0.5 ? -1 : 1) * (0.16 + rng() * 0.22),
     phase: rng() * Math.PI * 2,
     tint: rng(),
   }));

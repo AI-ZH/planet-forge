@@ -283,15 +283,12 @@ export class PlanetRenderer {
 
     // Moons are placed in world space; the planet pass needs them early so the
     // surface can show their shadows.
-    const moonStates = (this.show.moons ? world.params.moons.slice(0, 2) : []).map((spec, i) => {
-      const a = spec.phase + this.time * spec.speed;
-      const pos = [
-        Math.cos(a) * spec.distance,
-        Math.sin(a * 0.7) * Math.sin(spec.inclination) * spec.distance * 0.35,
-        Math.sin(a) * spec.distance,
-      ];
-      return { spec, index: i, pos, radius: spec.radius };
-    });
+    const moonStates = (this.show.moons ? world.params.moons.slice(0, 2) : []).map((spec, i) => ({
+      spec,
+      index: i,
+      pos: moonPosition(spec, this.time, world.params.axialTilt),
+      radius: spec.radius,
+    }));
     const moonSlots = Array.from({ length: 2 }, (_, i) => moonStates[i] || null);
     const moonPosArr = new Float32Array(6);
     const moonRadArr = new Float32Array(2);
@@ -435,7 +432,7 @@ export class PlanetRenderer {
       for (const moon of this.moonMeshes) {
         const s = moon.spec;
         const state = moonStates.find((m) => m.index === moon.index);
-        const pos = state ? state.pos : [Math.cos(s.phase + this.time * s.speed) * s.distance, 0, Math.sin(s.phase + this.time * s.speed) * s.distance];
+        const pos = state ? state.pos : moonPosition(s, this.time, world.params.axialTilt);
         // Planet's shadow on the moon: on the night side and inside the disc.
         const along = pos[0] * sun[0] + pos[1] * sun[1] + pos[2] * sun[2];
         let dim = 1.0;
@@ -531,4 +528,24 @@ function transformDir(m, v) {
 function normalizeDir(v) {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+// A moon rides a circular orbit inclined to the planet's equator, so it swings
+// above and below the ecliptic and now and then lines up with the sun.
+function moonPosition(spec, time, axialTilt) {
+  const a = spec.phase + time * spec.speed;
+  // Nodal precession: the orbit plane turns slowly, so the moon drifts through
+  // eclipse seasons instead of lining up with the sun once and never again.
+  const node = time * 0.021;
+  const x1 = Math.cos(a) * spec.distance;
+  const z1 = Math.sin(a) * spec.distance;
+  // incline the orbit, then swing its node around the planet's axis, then tilt
+  // the whole thing with the planet.
+  const y2 = -z1 * Math.sin(spec.inclination);
+  const z2 = z1 * Math.cos(spec.inclination);
+  const x3 = x1 * Math.cos(node) + z2 * Math.sin(node);
+  const z3 = -x1 * Math.sin(node) + z2 * Math.cos(node);
+  const ct = Math.cos(axialTilt);
+  const st = Math.sin(axialTilt);
+  return [x3 * ct - y2 * st, x3 * st + y2 * ct, z3];
 }
