@@ -9,6 +9,7 @@ One seed in, a whole world out — oceans, continents, snow lines, rings, moons 
 
 <p align="center">
   <a href="https://ai-zh.github.io/planet-forge/"><img alt="Live demo" src="https://img.shields.io/badge/live_demo-open_in_browser-7cc9ff?style=for-the-badge"></a>
+  <a href="https://github.com/AI-ZH/planet-forge/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/AI-ZH/planet-forge?style=for-the-badge&color=7cc9ff&labelColor=1a1f2b"></a>
 </p>
 
 <p align="center">
