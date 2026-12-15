@@ -37,6 +37,19 @@ float fbm3(vec3 p) {
 // ground can never drift apart.
 // Shadow cast by the ring plane: intersect the sun ray with the plane, ask the
 // ring's own banding how opaque it is there, and dim the surface under it.
+// A moon between the surface and the sun: distance from the sun ray to the
+// moon's centre, with a soft penumbra.
+const MOON_SHADE = /* glsl */ `
+float moonShadow(vec3 p, vec3 sunDir, vec3 centre, float radius) {
+  if (radius < 0.0005) return 1.0;
+  vec3 toMoon = centre - p;
+  float t = dot(toMoon, sunDir);
+  if (t <= 0.0) return 1.0;
+  float d = length(toMoon - sunDir * t);
+  return smoothstep(radius * 0.62, radius * 1.75, d);
+}
+`;
+
 const RING_SHADE = /* glsl */ `
 float ringShadow(vec3 worldPos, vec3 sunDir, mat3 ringInv, vec3 ring) {
   if (ring.y <= ring.x) return 1.0;
@@ -130,6 +143,7 @@ precision highp float;
 ${NOISE}
 ${CLOUD_FIELD}
 ${RING_SHADE}
+${MOON_SHADE}
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColor;
@@ -156,6 +170,10 @@ uniform float uShadow;
 uniform mat3 uRingInv;
 uniform vec3 uRing;
 uniform float uRingOn;
+uniform vec3 uMoonA;
+uniform vec3 uMoonB;
+uniform vec2 uMoonR;
+uniform float uDim;
 out vec4 fragColor;
 
 void main() {
@@ -192,7 +210,9 @@ void main() {
     shadow = 1.0 - cov * uShadow;
   }
   if (uRingOn > 0.5) shadow *= ringShadow(vWorld, uSunDir, uRingInv, uRing);
-  vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35 * shadow;
+  shadow *= moonShadow(vWorld, uSunDir, uMoonA, uMoonR.x);
+  shadow *= moonShadow(vWorld, uSunDir, uMoonB, uMoonR.y);
+  vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35 * shadow * uDim;
 
   vec3 col = albedo * (ambient * uAmbient + sun);
 
@@ -280,6 +300,7 @@ precision highp float;
 ${NOISE}
 ${CLOUD_FIELD}
 ${RING_SHADE}
+${MOON_SHADE}
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vObj;
@@ -300,6 +321,9 @@ uniform float uShadow;
 uniform mat3 uRingInv;
 uniform vec3 uRing;
 uniform float uRingOn;
+uniform vec3 uMoonA;
+uniform vec3 uMoonB;
+uniform vec2 uMoonR;
 out vec4 fragColor;
 
 void main() {
@@ -330,6 +354,8 @@ void main() {
     shadow = 1.0 - cov * uShadow;
   }
   if (uRingOn > 0.5) shadow *= ringShadow(vWorld, uSunDir, uRingInv, uRing);
+  shadow *= moonShadow(vWorld, uSunDir, uMoonA, uMoonR.x);
+  shadow *= moonShadow(vWorld, uSunDir, uMoonB, uMoonR.y);
   vec3 col = mix(uDeep, uShallow, fres * 0.85);
   col *= (0.16 * uAmbient + day * 1.05 * shadow);
   col += uSkyColor * fres * 0.35;
@@ -445,6 +471,8 @@ uniform vec3 uSunDir;
 uniform float uOpacity;
 uniform float uSeed;
 uniform float uEclipse;
+uniform vec3 uCamPos;
+uniform vec3 uRingNormal;
 out vec4 fragColor;
 
 void main() {
@@ -456,7 +484,17 @@ void main() {
   alpha *= 0.35 + 0.65 * smoothstep(0.42, 0.47, vRad);
   // Planet shadow falling on the rings: the planet sits at the origin with
   // radius 1, so this is the distance from the sun ray to the centre.
+  // Optical thickness: grazing angles look through many more particles, so the
+  // same ring turns denser and dimmer instead of staying a flat decal.
+  vec3 Nring = normalize(uRingNormal);
+  vec3 Vring = normalize(uCamPos - vWorld);
+  float muV = max(abs(dot(Nring, Vring)), 0.04);
+  float muS = max(abs(dot(Nring, uSunDir)), 0.04);
+  float layers = clamp(1.0 / muV, 1.0, 5.0);
+  alpha = 1.0 - pow(max(1.0 - alpha, 0.0), layers);
+
   float light = 0.55 + 0.45 * abs(dot(normalize(vWorld), uSunDir));
+  light *= mix(0.62, 1.0, sqrt(muS));
   if (uEclipse > 0.5) {
     float pdot = dot(vWorld, uSunDir);
     float perp = length(vWorld - uSunDir * pdot);

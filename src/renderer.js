@@ -3,7 +3,7 @@
 import { Program, Mesh, createContext, floatBuffer } from './gl.js';
 import * as SH from './shaders.js';
 import {
-  perspective, lookAt, multiply, mat4, rotationY, rotationZ, rotationX, normalMatrix, V3, clamp,
+  perspective, lookAt, multiply, mat4, rotationY, rotationZ, rotationX, normalMatrix, V3, clamp, smoothstep,
 } from './math.js';
 import { uvSphere } from './icosphere.js';
 import { generateMoon } from './planet.js';
@@ -154,6 +154,7 @@ export class PlanetRenderer {
           aColor: { data: data.colors, size: 3 },
         }),
         spec: m,
+        index: i,
       });
     }
   }
@@ -280,6 +281,28 @@ export class PlanetRenderer {
     const ringVec = ringOn ? [ringP.inner, ringP.outer, ringP.opacity] : [0, 0, 0];
     const sunCloud = normalizeDir(transformDir(multiply(rotationY(-this.cloudSpin), rotationZ(-world.params.axialTilt)), sun));
 
+    // Moons are placed in world space; the planet pass needs them early so the
+    // surface can show their shadows.
+    const moonStates = (this.show.moons ? world.params.moons.slice(0, 2) : []).map((spec, i) => {
+      const a = spec.phase + this.time * spec.speed;
+      const pos = [
+        Math.cos(a) * spec.distance,
+        Math.sin(a * 0.7) * Math.sin(spec.inclination) * spec.distance * 0.35,
+        Math.sin(a) * spec.distance,
+      ];
+      return { spec, index: i, pos, radius: spec.radius };
+    });
+    const moonSlots = Array.from({ length: 2 }, (_, i) => moonStates[i] || null);
+    const moonPosArr = new Float32Array(6);
+    const moonRadArr = new Float32Array(2);
+    moonSlots.forEach((m, i) => {
+      if (!m) return;
+      moonPosArr[i * 3] = m.pos[0];
+      moonPosArr[i * 3 + 1] = m.pos[1];
+      moonPosArr[i * 3 + 2] = m.pos[2];
+      moonRadArr[i] = m.radius;
+    });
+
     const model = multiply(rotationZ(world.params.axialTilt), rotationY(this.spin));
     const nmat = normalMatrix(model);
     const sunArr = new Float32Array(sun);
@@ -317,6 +340,10 @@ export class PlanetRenderer {
       gl.uniformMatrix3fv(prog.u('uRingInv'), false, ringInv);
       gl.uniform3fv(prog.u('uRing'), new Float32Array(ringVec));
       gl.uniform1f(prog.u('uRingOn'), ringOn ? 1.0 : 0.0);
+      gl.uniform3f(prog.u('uMoonA'), moonPosArr[0], moonPosArr[1], moonPosArr[2]);
+      gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
+      gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
+      gl.uniform1f(prog.u('uDim'), 1.0);
       gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
     }
 
@@ -347,6 +374,9 @@ export class PlanetRenderer {
       gl.uniformMatrix3fv(prog.u('uRingInv'), false, ringInv);
       gl.uniform3fv(prog.u('uRing'), new Float32Array(ringVec));
       gl.uniform1f(prog.u('uRingOn'), ringOn ? 1.0 : 0.0);
+      gl.uniform3f(prog.u('uMoonA'), moonPosArr[0], moonPosArr[1], moonPosArr[2]);
+      gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
+      gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
       gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
       gl.disable(gl.BLEND);
     }
@@ -368,6 +398,8 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uOpacity'), world.params.ring.opacity);
       gl.uniform1f(prog.u('uSeed'), world.params.ring.seed);
       gl.uniform1f(prog.u('uEclipse'), 1.0);
+      gl.uniform3fv(prog.u('uCamPos'), eyeArr);
+      gl.uniform3fv(prog.u('uRingNormal'), new Float32Array(normalizeDir(transformDir(m, [0, 1, 0]))));
       gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -402,8 +434,15 @@ export class PlanetRenderer {
       gl.uniform1f(prog.u('uCityAmount'), 0.0);
       for (const moon of this.moonMeshes) {
         const s = moon.spec;
-        const a = s.phase + this.time * s.speed;
-        const pos = [Math.cos(a) * s.distance, Math.sin(a * 0.7) * Math.sin(s.inclination) * s.distance * 0.35, Math.sin(a) * s.distance];
+        const state = moonStates.find((m) => m.index === moon.index);
+        const pos = state ? state.pos : [Math.cos(s.phase + this.time * s.speed) * s.distance, 0, Math.sin(s.phase + this.time * s.speed) * s.distance];
+        // Planet's shadow on the moon: on the night side and inside the disc.
+        const along = pos[0] * sun[0] + pos[1] * sun[1] + pos[2] * sun[2];
+        let dim = 1.0;
+        if (along < 0) {
+          const perp = Math.hypot(pos[0] - sun[0] * along, pos[1] - sun[1] * along, pos[2] - sun[2] * along);
+          dim = 1.0 - 0.88 * (1 - smoothstep(0.88, 1.18, perp));
+        }
         const mm = multiply(translationMatrix(pos[0], pos[1], pos[2]), scaleMatrix(s.radius));
         moon.mesh.bind(prog);
         gl.uniformMatrix4fv(prog.u('uProj'), false, proj);
@@ -417,6 +456,12 @@ export class PlanetRenderer {
         gl.uniform1f(prog.u('uAmbient'), ambient);
         gl.uniform1f(prog.u('uGlowStrength'), 0.0);
         gl.uniform1f(prog.u('uCityAmount'), 0.0);
+        // A moon must not cast its own shadow, and the planet's shadow lands on it.
+        gl.uniform1f(prog.u('uRingOn'), 0.0);
+        gl.uniform3f(prog.u('uMoonA'), 0, 0, 0);
+        gl.uniform3f(prog.u('uMoonB'), 0, 0, 0);
+        gl.uniform2f(prog.u('uMoonR'), 0, 0);
+        gl.uniform1f(prog.u('uDim'), dim);
         gl.drawElements(gl.TRIANGLES, moon.mesh.count, gl.UNSIGNED_INT, 0);
       }
     }
