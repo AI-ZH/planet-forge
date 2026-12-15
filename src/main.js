@@ -676,7 +676,7 @@ $('#btn-close-about').addEventListener('click', () => { aboutEl.hidden = true; }
 $('#btn-close-gallery').addEventListener('click', () => { galleryEl.hidden = true; });
 $('#btn-shuffle').addEventListener('click', () => fillGallery());
 $('#btn-gallery').addEventListener('click', () => openGallery());
-$('#btn-gallery-2').addEventListener('click', () => { panel.classList.remove('open'); openGallery(); });
+$('#btn-gallery-2').addEventListener('click', () => { if (panel.classList.contains('open')) closeSheet(); openGallery(); });
 $('#btn-png-2').addEventListener('click', savePNG);
 $('#btn-share-2').addEventListener('click', share);
 
@@ -797,7 +797,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     galleryEl.hidden = true;
     aboutEl.hidden = true;
-    panel.classList.remove('open');
+    if (panel.classList.contains('open')) closeSheet();
   }
 });
 
@@ -826,7 +826,7 @@ requestAnimationFrame(() => {
   buildWorld({ veilMs: 900 });
   requestAnimationFrame(frame);
   if (wantGallery) setTimeout(() => openGallery(), 400);
-  if (openPanel) { panel.classList.add('open'); syncSheet(); }
+  if (openPanel) openSheet(false);
   if (cinemaMode) app.classList.add('ui-hidden');
 });
 
@@ -836,38 +836,150 @@ const narrowQuery = window.matchMedia('(max-width: 900px)');
 function syncSheet() {
   renderer.sheetInsetTarget = narrowQuery.matches && panel.classList.contains('open') ? 1 : 0;
 }
-// Swipe the sheet down to dismiss it, the way a native bottom sheet behaves.
-const drag = { active: false, startY: 0, dy: 0, id: null };
+/* ---- bottom sheet gestures -------------------------------------------------
+   One gesture, two directions. Pull the grip up and the sheet grows towards
+   full height; push it down and it leaves. The finger owns the sheet while it
+   is down (no transition), the release settles on the nearest snap point using
+   the throw speed, and clicks that were really drags never reach the controls.
+   A downward pull that begins mid-scroll belongs to the list, not the sheet.
+---------------------------------------------------------------------------- */
+const SHEET_HALF = 0.6, SHEET_FULL = 0.88;
+const sheet = { id: null, active: false, mode: null, startX: 0, startY: 0, startH: 0, scrollTop0: 0, fromGrip: false, v: 0, lastY: 0, lastT: 0 };
+let sheetExpanded = false;
+let swallowClickUntil = 0;
+
+const viewH = () => window.innerHeight || document.documentElement.clientHeight;
+const snapHeight = (full) => Math.round(viewH() * (full ? SHEET_FULL : SHEET_HALF));
+// Read the inline height first: it is what the finger produced, while the
+// rendered box can still be mid-transition.
+const currentSheetH = () => parseFloat(panel.style.height) || panel.getBoundingClientRect().height;
+const sheetIsFull = () => currentSheetH() > viewH() * 0.7;
+
+function applySheetHeight() {
+  if (!narrowQuery.matches) { panel.style.height = ''; panel.style.maxHeight = ''; return; }
+  const h = snapHeight(sheetExpanded);
+  panel.style.height = h + 'px';
+  panel.style.maxHeight = h + 'px';
+}
+function openSheet(expand) {
+  sheetExpanded = !!expand;
+  panel.classList.add('open');
+  applySheetHeight();
+  syncSheet();
+}
+function closeSheet() {
+  panel.classList.remove('open');
+  sheetExpanded = false;
+  syncSheet();
+  // the exit transition clears the pixel height; the timer is the safety net
+  setTimeout(() => {
+    if (!panel.classList.contains('open')) { panel.style.height = ''; panel.style.maxHeight = ''; }
+  }, 420);
+}
+
 panel.addEventListener('pointerdown', (e) => {
   if (!narrowQuery.matches || !panel.classList.contains('open')) return;
-  const onHandle = !!e.target.closest('.panel-handle');
-  if (!onHandle && panel.scrollTop > 0) return;
-  drag.active = true;
-  drag.startY = e.clientY;
-  drag.dy = 0;
-  drag.id = e.pointerId;
-  panel.style.transition = 'none';
-  try { panel.setPointerCapture(e.pointerId); } catch (_) {}
-});
-panel.addEventListener('pointermove', (e) => {
-  if (!drag.active || e.pointerId !== drag.id) return;
-  drag.dy = Math.max(0, e.clientY - drag.startY);
-  panel.style.transform = `translateY(${drag.dy}px)`;
-});
-function endDrag(e) {
-  if (!drag.active || (e && e.pointerId !== drag.id)) return;
-  drag.active = false;
-  panel.style.transition = '';
-  panel.style.transform = '';
-  if (drag.dy > 90) {
-    panel.classList.remove('open');
-    syncSheet();
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  sheet.id = e.pointerId;
+  sheet.active = false;
+  sheet.mode = null;
+  sheet.startX = e.clientX;
+  sheet.startY = e.clientY;
+  sheet.lastY = e.clientY;
+  sheet.lastT = e.timeStamp || performance.now();
+  sheet.startH = panel.getBoundingClientRect().height;
+  sheet.scrollTop0 = panel.scrollTop;
+  sheet.fromGrip = !!e.target.closest('.panel-handle');
+  sheet.v = 0;
+  swallowClickUntil = 0;
+}, { passive: true });
+
+// Tracked on the window: once the finger leaves the sheet it must keep driving it.
+window.addEventListener('pointermove', (e) => {
+  if (sheet.id === null || sheet.id !== e.pointerId) return;
+  const dy = e.clientY - sheet.startY;
+  const dx = e.clientX - sheet.startX;
+  if (!sheet.active) {
+    if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+    if (Math.abs(dx) > Math.abs(dy)) { sheet.id = null; return; }  // sideways: let the control have it
+    const grow = dy < 0;
+    if (!sheet.fromGrip && (grow || sheet.scrollTop0 > 0)) { sheet.id = null; return; }
+    sheet.mode = grow ? 'grow' : 'shrink';
+    sheet.active = true;
+    panel.classList.add('dragging');
+    try { panel.setPointerCapture(e.pointerId); } catch (_) {}
   }
-  drag.dy = 0;
+  const t = e.timeStamp || performance.now();
+  const dt = t - sheet.lastT;
+  if (dt > 0) sheet.v = (e.clientY - sheet.lastY) / dt;   // px per ms
+  sheet.lastY = e.clientY;
+  sheet.lastT = t;
+  if (sheet.mode === 'shrink') {
+    panel.style.transform = `translateY(${dy > 0 ? dy : dy * 0.2}px)`;
+  } else {
+    const h = Math.max(sheet.startH, Math.min(viewH() * SHEET_FULL, sheet.startH - dy));
+    panel.style.height = h + 'px';
+    panel.style.maxHeight = h + 'px';
+  }
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
+
+function endSheetDrag(e) {
+  if (sheet.id === null) return;
+  if (e.pointerId !== undefined && e.pointerId !== sheet.id) return;
+  const wasActive = sheet.active, mode = sheet.mode, v = sheet.v;
+  const dy = (e.clientY === undefined ? sheet.lastY : e.clientY) - sheet.startY;
+  sheet.id = null; sheet.active = false; sheet.mode = null;
+  if (!wasActive) return;
+  panel.classList.remove('dragging');
+  panel.style.transform = '';
+  swallowClickUntil = performance.now() + 400;
+  if (mode === 'shrink') {
+    const half = snapHeight(false);
+    if (dy > half * 0.24 || v > 0.45) { closeSheet(); return; }
+    sheetExpanded = false;
+  } else {
+    sheetExpanded = sheetIsFull() || v < -0.4;
+  }
+  applySheetHeight();
+  syncSheet();
 }
-panel.addEventListener('pointerup', endDrag);
-panel.addEventListener('pointercancel', endDrag);
-$('#fab-panel').addEventListener('click', () => { panel.classList.toggle('open'); syncSheet(); });
-$('#panel-handle').addEventListener('click', () => { panel.classList.toggle('open'); syncSheet(); });
-narrowQuery.addEventListener('change', syncSheet);
-panel.addEventListener('transitionend', syncSheet);
+window.addEventListener('pointerup', endSheetDrag);
+window.addEventListener('pointercancel', endSheetDrag);
+
+// A drag must never also count as a tap on whatever sat under the finger.
+panel.addEventListener('click', (e) => {
+  if (performance.now() < swallowClickUntil) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
+$('#fab-panel').addEventListener('click', () => {
+  if (panel.classList.contains('open')) closeSheet(); else openSheet(false);
+});
+$('#panel-handle').addEventListener('click', () => {
+  if (!panel.classList.contains('open')) { openSheet(true); return; }
+  // read the real height instead of trusting a flag: tapping always flips what you see
+  sheetExpanded = !sheetIsFull();
+  applySheetHeight();
+});
+window.addEventListener('resize', () => {
+  if (!narrowQuery.matches || !panel.classList.contains('open')) {
+    panel.style.height = '';
+    panel.style.maxHeight = '';
+    return;
+  }
+  panel.classList.add('dragging');           // re-measure without animating
+  applySheetHeight();
+  requestAnimationFrame(() => panel.classList.remove('dragging'));
+});
+narrowQuery.addEventListener('change', () => {
+  if (!narrowQuery.matches) { panel.style.height = ''; panel.style.maxHeight = ''; }
+  syncSheet();
+});
+panel.addEventListener('transitionend', (e) => {
+  if (e.propertyName !== 'transform') return;
+  if (!panel.classList.contains('open')) {   // drop the pixel height once it is off-screen
+    panel.style.height = '';
+    panel.style.maxHeight = '';
+  }
+  syncSheet();
+});
