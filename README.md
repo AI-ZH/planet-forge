@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.4** — moons now cast shadows: a soft dark spot slides across the ground and the sea while a moon passes between the planet and the sun, and a moon that drifts into the planet's shadow dims instead of staying lit. Rings get optical thickness: seen near edge-on a band gathers up to five layers of particles, so the ansae turn denser and the far side reads as a different sheet rather than a flat decal, and the ring dims as the sunlight grazes its plane.
+
 **1.3** — ring shadows, both ways: the planet gets a banded shadow under its rings and the rings go dark where the planet blocks the sun. Airless worlds are generated one subdivision deeper, so crater rims stay crisp instead of melting into bumps. Gas giant ovals now ride a sheared, churning deck: they stretch, tear into lobes and swell again instead of sitting still.
 
 **1.2** — cloud shadows: the ground (and the sea) now darkens under a passing deck, sampled from the same field that draws the clouds; gas giants get three drifting anticyclones instead of baked-in spots; airless worlds swap the ridged-noise "fish scales" for a real crater field — 220 impacts with bowls, rims and bright ejecta.
