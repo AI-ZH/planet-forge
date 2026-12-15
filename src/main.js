@@ -361,8 +361,10 @@ const pointers = new Map();
 let lastPinch = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or stale pointer */ }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) tapStart = { x: e.clientX, y: e.clientY };
+  else tapStart = null;
 });
 
 canvas.addEventListener('pointermove', (e) => {
@@ -382,10 +384,29 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 
+// A tap that never turned into a drag, twice in quick succession, means "put the
+// view back" — the gesture people expect when they have spun the world askew.
+let lastTap = { t: 0, x: 0, y: 0 };
+let tapStart = null;
+
 function endPointer(e) {
+  const moved = tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+  tapStart = null;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) lastPinch = 0;
+  if (e.type === 'pointercancel' || pointers.size > 0) return;
+  if (moved != null && moved > 9) { lastTap.t = 0; return; }
+  if (e.pointerType === 'mouse') return;
+  const now = performance.now();
+  if (now - lastTap.t < 340 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 34) {
+    lastTap.t = 0;
+    renderer.resetView();
+  } else {
+    lastTap = { t: now, x: e.clientX, y: e.clientY };
+  }
 }
+
+canvas.addEventListener('dblclick', () => renderer.resetView());
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 

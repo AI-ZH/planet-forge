@@ -9,6 +9,9 @@ import { uvSphere } from './icosphere.js';
 import { generateMoon } from './planet.js';
 import { mulberry32 } from './noise.js';
 
+// Where the camera sits when a world first opens; double tap returns here.
+const BASE_VIEW = { yaw: 0.55, pitch: 0.22 };
+
 function makeMesh(gl, positions, indices, extra = {}) {
   const attribs = {};
   for (const [name, spec] of Object.entries(extra)) {
@@ -69,7 +72,8 @@ export class PlanetRenderer {
       stars: new Program(gl, SH.STAR_VS, SH.STAR_FS),
     };
 
-    this.camera = { yaw: 0.55, pitch: 0.22, distance: 4.5, target: 4.5 };
+    this.camera = { yaw: BASE_VIEW.yaw, pitch: BASE_VIEW.pitch, distance: 4.5, target: 4.5 };
+    this.viewTween = null;
     this.time = 0;
     this.spin = 0;
     this.cloudSpin = 0;
@@ -192,8 +196,17 @@ export class PlanetRenderer {
   // Grab-the-globe: the surface follows the finger, so the camera orbits the
   // opposite way on both axes. Dragging down tips the north pole towards you.
   orbit(dxA, dyA) {
+    this.viewTween = null;
     this.camera.yaw -= dxA;
     this.camera.pitch = clamp(this.camera.pitch + dyA, -1.35, 1.35);
+  }
+
+  // Back to the framing the app opens with: gentle ease, so a stray double tap
+  // reads as "oh, it reset" rather than a jump cut.
+  resetView() {
+    this.viewTween = { y0: this.camera.yaw, p0: this.camera.pitch, t: 0 };
+    this.userZoomed = false;
+    if (this.world) this.camera.target = this.systemDistance(this.world);
   }
 
   zoom(delta) {
@@ -237,6 +250,16 @@ export class PlanetRenderer {
     const h = canvas.height;
     this.time += dt;
     if (this.autoRotate) this.camera.yaw += dt * 0.055;
+    if (this.viewTween) {
+      const tw = this.viewTween;
+      tw.t = Math.min(1, tw.t + dt * 3.2);
+      const k = 1 - Math.pow(1 - tw.t, 3);
+      // unwrap the yaw difference so the camera takes the short way round
+      const dy = Math.atan2(Math.sin(BASE_VIEW.yaw - tw.y0), Math.cos(BASE_VIEW.yaw - tw.y0));
+      this.camera.yaw = tw.y0 + dy * k;
+      this.camera.pitch = tw.p0 + (BASE_VIEW.pitch - tw.p0) * k;
+      if (tw.t >= 1) this.viewTween = null;
+    }
     this.spin += dt * 0.045;
     this.cloudSpin += dt * 0.058;
     this.camera.distance += (this.camera.target - this.camera.distance) * Math.min(1, dt * 9);
