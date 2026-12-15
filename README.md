@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.10** — the controls sheet behaves like a real bottom sheet: drag it down from the handle (or from the top of its list) and it follows your finger, then dismisses past a short throw, or springs back if you change your mind. And the world gallery keeps its header pinned, so Close and Shuffle stay reachable no matter how far you scroll through the random worlds.
+
 **1.9** — the phone sheet stops covering the planet: opening the controls now lifts the frame and eases out a touch, so the world you are editing stays visible in the strip above the sheet instead of hiding behind it, and the sheet itself is capped shorter. Everything still fits a 390 px viewport with no page scroll — the readout and the controls button stay inside the fold.
 
 **1.8** — portrait framing: the camera now sizes itself to the shape of the frame instead of assuming a desktop window. A phone gets a real system shot — the world at a size worth looking at, with the moon on screen for most of its lap — rather than a planet cropped at the edges with the satellite permanently outside the frame. Resizing or rotating recomputes the distance, unless you have zoomed yourself.
