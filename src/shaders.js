@@ -170,10 +170,10 @@ uniform float uShadow;
 uniform mat3 uRingInv;
 uniform vec3 uRing;
 uniform float uRingOn;
-uniform vec3 uMoonA;
-uniform vec3 uMoonB;
-uniform vec2 uMoonR;
+uniform vec3 uMoons[3];
+uniform float uMoonRad[3];
 uniform float uDim;
+uniform float uEclipse;
 uniform vec3 uShineDir;
 uniform vec3 uShineColor;
 uniform float uShine;
@@ -213,17 +213,34 @@ void main() {
     shadow = 1.0 - cov * uShadow;
   }
   if (uRingOn > 0.5) shadow *= ringShadow(vWorld, uSunDir, uRingInv, uRing);
-  shadow *= moonShadow(vWorld, uSunDir, uMoonA, uMoonR.x);
-  shadow *= moonShadow(vWorld, uSunDir, uMoonB, uMoonR.y);
-  vec3 sun = vec3(1.0, 0.965, 0.9) * day * 1.35 * shadow * uDim;
+  for (int mi = 0; mi < 3; mi++) {
+    shadow *= moonShadow(vWorld, uSunDir, uMoons[mi], uMoonRad[mi]);
+  }
+  // Total lunar eclipse: the only sunlight reaching the moon has been
+  // filtered through the planet's atmosphere, which scatters the blue out
+  // and leaves copper red. Airless worlds get no red — just darkness.
+  vec3 sunTint = mix(vec3(1.0, 0.965, 0.9), vec3(1.0, 0.32, 0.15), uEclipse);
+  vec3 sun = sunTint * day * 1.35 * shadow * uDim;
 
-  vec3 col = albedo * (ambient * uAmbient + sun);
+  // In the umbra there is no local sky to scatter blue fill: the ambient
+  // term collapses with the direct light so the refracted copper reads.
+  float fill = mix(1.0, uDim, uEclipse);
+  vec3 col = albedo * (ambient * uAmbient * fill + sun);
 
   // Planetshine: a moon's dark side is lit by the world it circles, so the
   // limb facing the planet picks up a dim bounce instead of going dead black.
   if (uShine > 0.001) {
     float facing = max(dot(N, uShineDir), 0.0);
     col += albedo * uShineColor * (facing * facing * uShine) * uDim;
+  }
+
+  // Total eclipse: the umbra is not black. Sunlight grazing the planet's limb
+  // is refracted through its atmosphere and bent into the shadow cone, so the
+  // moon glows copper from the planet's direction — a ring of every sunrise
+  // and sunset on the world at once. Airless worlds set uEclipse to 0.
+  if (uEclipse > 0.001) {
+    float ringFacing = max(dot(N, uShineDir), 0.0);
+    col += albedo * vec3(1.0, 0.33, 0.16) * (0.3 + 0.7 * ringFacing) * uEclipse * 0.85;
   }
 
   // Gas giants: drifting anticyclones. They live in object space so they ride
@@ -331,9 +348,8 @@ uniform float uShadow;
 uniform mat3 uRingInv;
 uniform vec3 uRing;
 uniform float uRingOn;
-uniform vec3 uMoonA;
-uniform vec3 uMoonB;
-uniform vec2 uMoonR;
+uniform vec3 uMoons[3];
+uniform float uMoonRad[3];
 out vec4 fragColor;
 
 void main() {
@@ -364,8 +380,9 @@ void main() {
     shadow = 1.0 - cov * uShadow;
   }
   if (uRingOn > 0.5) shadow *= ringShadow(vWorld, uSunDir, uRingInv, uRing);
-  shadow *= moonShadow(vWorld, uSunDir, uMoonA, uMoonR.x);
-  shadow *= moonShadow(vWorld, uSunDir, uMoonB, uMoonR.y);
+  for (int mi = 0; mi < 3; mi++) {
+    shadow *= moonShadow(vWorld, uSunDir, uMoons[mi], uMoonRad[mi]);
+  }
   vec3 col = mix(uDeep, uShallow, fres * 0.85);
   col *= (0.16 * uAmbient + day * 1.05 * shadow);
   col += uSkyColor * fres * 0.35;
@@ -484,9 +501,8 @@ uniform float uSeed;
 uniform float uEclipse;
 uniform vec3 uCamPos;
 uniform vec3 uRingNormal;
-uniform vec3 uMoonA;
-uniform vec3 uMoonB;
-uniform vec2 uMoonR;
+uniform vec3 uMoons[3];
+uniform float uMoonRad[3];
 out vec4 fragColor;
 
 void main() {
@@ -516,8 +532,9 @@ void main() {
     light *= mix(1.0, 0.16, shadowed);
   }
   // A moon crossing between the sun and the sheet punches a shadow through it.
-  light *= moonShadow(vWorld, uSunDir, uMoonA, uMoonR.x);
-  light *= moonShadow(vWorld, uSunDir, uMoonB, uMoonR.y);
+  for (int mi = 0; mi < 3; mi++) {
+    light *= moonShadow(vWorld, uSunDir, uMoons[mi], uMoonRad[mi]);
+  }
   fragColor = vec4(uColor * light, alpha * uOpacity);
 }`;
 

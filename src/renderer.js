@@ -6,11 +6,13 @@ import {
   perspective, lookAt, multiply, mat4, rotationY, rotationZ, rotationX, normalMatrix, V3, clamp, smoothstep,
 } from './math.js';
 import { uvSphere } from './icosphere.js';
-import { generateMoon } from './planet.js';
+import { generateMoon, MOON_ALBEDO, LOCK_RADIUS } from './planet.js';
 import { mulberry32 } from './noise.js';
 
 // Where the camera sits when a world first opens; double tap returns here.
 const BASE_VIEW = { yaw: 0.55, pitch: 0.22 };
+const ZERO_MOONS = new Float32Array(9);
+const ZERO_RADII = new Float32Array(3);
 
 function makeMesh(gl, positions, indices, extra = {}) {
   const attribs = {};
@@ -159,7 +161,7 @@ export class PlanetRenderer {
       const m = world.params.moons[i];
       // The mesh is built as a unit sphere: the model matrix carries the radius,
       // so the drawn moon matches the radius its shadow is cast with.
-      const data = generateMoon(1, m.tint);
+      const data = generateMoon(1, m.tint, m.type);
       this.moonMeshes.push({
         mesh: makeMesh(gl, data.positions, data.indices, {
           aNormal: { data: data.normals, size: 3 },
@@ -169,6 +171,27 @@ export class PlanetRenderer {
         index: i,
       });
     }
+  }
+
+  // Moon-only refresh: rebuilding the planet mesh for an orbit tweak would
+  // waste a full regeneration, so this swaps just the satellites.
+  updateMoons(world) {
+    for (const m of this.moonMeshes) m.mesh.dispose();
+    this.moonMeshes = [];
+    const gl = this.gl;
+    for (let i = 0; i < world.params.moonCount; i++) {
+      const m = world.params.moons[i];
+      const data = generateMoon(1, m.tint, m.type);
+      this.moonMeshes.push({
+        mesh: makeMesh(gl, data.positions, data.indices, {
+          aNormal: { data: data.normals, size: 3 },
+          aColor: { data: data.colors, size: 3 },
+        }),
+        spec: m,
+        index: i,
+      });
+    }
+    if (!this.userZoomed) this.camera.target = this.systemDistance(world);
   }
 
   disposeWorld() {
@@ -360,15 +383,15 @@ export class PlanetRenderer {
 
     // Moons are placed in world space; the planet pass needs them early so the
     // surface can show their shadows.
-    const moonStates = (this.show.moons ? world.params.moons.slice(0, 2) : []).map((spec, i) => ({
+    const moonStates = (this.show.moons ? world.params.moons.slice(0, Math.min(3, world.params.moonCount)) : []).map((spec, i) => ({
       spec,
       index: i,
       pos: moonPosition(spec, this.time, world.params.axialTilt),
       radius: spec.radius,
     }));
-    const moonSlots = Array.from({ length: 2 }, (_, i) => moonStates[i] || null);
-    const moonPosArr = new Float32Array(6);
-    const moonRadArr = new Float32Array(2);
+    const moonSlots = Array.from({ length: 3 }, (_, i) => moonStates[i] || null);
+    const moonPosArr = new Float32Array(9);
+    const moonRadArr = new Float32Array(3);
     moonSlots.forEach((m, i) => {
       if (!m) return;
       moonPosArr[i * 3] = m.pos[0];
@@ -397,6 +420,7 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uCityColor'), new Float32Array(hexRgb(pal.cityRgb)));
       const lit = this.show.cityLights && world.planet.style === 'terrain';
       gl.uniform1f(prog.u('uCityAmount'), lit ? world.params.cityDensity : 0.0);
+      gl.uniform1f(prog.u('uEclipse'), 0.0);
       gl.uniform1f(prog.u('uAmbient'), ambient);
       const molten = world.planet.style === 'lava';
       gl.uniform3fv(prog.u('uGlowColor'), new Float32Array(molten ? pal.sandRgb : [0, 0, 0]));
@@ -414,9 +438,8 @@ export class PlanetRenderer {
       gl.uniformMatrix3fv(prog.u('uRingInv'), false, ringInv);
       gl.uniform3fv(prog.u('uRing'), new Float32Array(ringVec));
       gl.uniform1f(prog.u('uRingOn'), ringOn ? 1.0 : 0.0);
-      gl.uniform3f(prog.u('uMoonA'), moonPosArr[0], moonPosArr[1], moonPosArr[2]);
-      gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
-      gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
+      gl.uniform3fv(prog.u('uMoons'), moonPosArr);
+      gl.uniform1fv(prog.u('uMoonRad'), moonRadArr);
       gl.uniform1f(prog.u('uDim'), 1.0);
       gl.uniform1f(prog.u('uShine'), 0.0);
       gl.drawElements(gl.TRIANGLES, this.planetMesh.count, gl.UNSIGNED_INT, 0);
@@ -449,9 +472,8 @@ export class PlanetRenderer {
       gl.uniformMatrix3fv(prog.u('uRingInv'), false, ringInv);
       gl.uniform3fv(prog.u('uRing'), new Float32Array(ringVec));
       gl.uniform1f(prog.u('uRingOn'), ringOn ? 1.0 : 0.0);
-      gl.uniform3f(prog.u('uMoonA'), moonPosArr[0], moonPosArr[1], moonPosArr[2]);
-      gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
-      gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
+      gl.uniform3fv(prog.u('uMoons'), moonPosArr);
+      gl.uniform1fv(prog.u('uMoonRad'), moonRadArr);
       gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
       gl.disable(gl.BLEND);
     }
@@ -476,9 +498,8 @@ export class PlanetRenderer {
       gl.uniform3fv(prog.u('uCamPos'), eyeArr);
       gl.uniform3fv(prog.u('uRingNormal'), new Float32Array(normalizeDir(transformDir(m, [0, 1, 0]))));
       // Moons shadow the sheet too, not just the planet.
-      gl.uniform3f(prog.u('uMoonA'), moonPosArr[0], moonPosArr[1], moonPosArr[2]);
-      gl.uniform3f(prog.u('uMoonB'), moonPosArr[3], moonPosArr[4], moonPosArr[5]);
-      gl.uniform2fv(prog.u('uMoonR'), moonRadArr);
+      gl.uniform3fv(prog.u('uMoons'), moonPosArr);
+      gl.uniform1fv(prog.u('uMoonRad'), moonRadArr);
       gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_INT, 0);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -522,9 +543,15 @@ export class PlanetRenderer {
           const perp = Math.hypot(pos[0] - sun[0] * along, pos[1] - sun[1] * along, pos[2] - sun[2] * along);
           dim = 1.0 - 0.88 * (1 - smoothstep(0.88, 1.18, perp));
         }
-        // Tidally locked: the same face always looks at the planet, with a small
-        // libration so the terrain breathes instead of standing still.
-        const lock = -(s.phase + this.time * s.speed) + Math.sin(this.time * 0.21 + s.tint * 6.28) * 0.11;
+        // Blood moon: only an atmosphere can refract red light into the umbra.
+        const airless = world.planet.style === 'barren';
+        const eclipse = airless ? 0 : ((1 - dim) / 0.88) * clamp(world.params.atmosphere * 1.6, 0, 1);
+        gl.uniform1f(prog.u('uEclipse'), eclipse);
+        // Tidal locking is a distance effect: close moons keep one face toward
+        // the planet (with a small libration), distant ones spin on their own.
+        const lock = s.distance < LOCK_RADIUS
+          ? -(s.phase + this.time * s.speed) + Math.sin(this.time * 0.21 + s.tint * 6.28) * 0.11
+          : this.time * (0.25 + s.spinJitter * 0.5) + s.phase;
         const mm = multiply(translationMatrix(pos[0], pos[1], pos[2]),
           multiply(rotationY(lock), scaleMatrix(s.radius)));
         moon.mesh.bind(prog);
@@ -541,15 +568,15 @@ export class PlanetRenderer {
         gl.uniform1f(prog.u('uCityAmount'), 0.0);
         // A moon must not cast its own shadow, and the planet's shadow lands on it.
         gl.uniform1f(prog.u('uRingOn'), 0.0);
-        gl.uniform3f(prog.u('uMoonA'), 0, 0, 0);
-        gl.uniform3f(prog.u('uMoonB'), 0, 0, 0);
-        gl.uniform2f(prog.u('uMoonR'), 0, 0);
+        gl.uniform3fv(prog.u('uMoons'), ZERO_MOONS);
+        gl.uniform1fv(prog.u('uMoonRad'), ZERO_RADII);
         gl.uniform1f(prog.u('uDim'), dim);
         // Light bouncing off the planet, from the moon's point of view.
         const plen = Math.hypot(pos[0], pos[1], pos[2]) || 1;
         gl.uniform3f(prog.u('uShineDir'), -pos[0] / plen, -pos[1] / plen, -pos[2] / plen);
         gl.uniform3fv(prog.u('uShineColor'), shine);
-        gl.uniform1f(prog.u('uShine'), 0.8);
+        // Bright ice throws back more planetlight than carbon rubble does.
+        gl.uniform1f(prog.u('uShine'), MOON_ALBEDO[s.type] ?? 0.8);
         gl.drawElements(gl.TRIANGLES, moon.mesh.count, gl.UNSIGNED_INT, 0);
       }
     }

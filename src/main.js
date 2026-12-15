@@ -1,7 +1,7 @@
 // App entry point: state, URL syncing, UI wiring, input handling.
 
 import { PlanetRenderer } from './renderer.js';
-import { generatePlanet, deriveParams } from './planet.js';
+import { generatePlanet, deriveParams, MOON_TYPES, moonPeriodHours, LOCK_RADIUS, ROCHE_WARN } from './planet.js';
 import { PALETTES, getPalette, hexToRgb } from './palettes.js';
 import { randomSeed, seedOfDay } from './seeds.js';
 import { LANGS, detectLang, translate, normalizeLang } from './i18n.js';
@@ -12,13 +12,20 @@ const $ = (sel) => document.querySelector(sel);
 
 const isSmallScreen = window.matchMedia('(max-width: 900px)').matches;
 
+// Reduced motion is a preference, not just a CSS hint: the world starts still.
+const DEFAULT_SPIN = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DEFAULT_RES = isSmallScreen ? 5 : 6;
+
 const state = {
   seed: randomSeed(),
   paletteId: 'terra',
   lang: detectLang(),
   sliders: { water: 50, relief: 50, continents: 50, clouds: 45, atmosphere: 55, sun: 122 },
-  layers: { rings: null, moons: null, clouds: true, atmosphere: true, cityLights: true, autoRotate: true },
-  resolution: isSmallScreen ? 5 : 6,
+  layers: { rings: null, moons: null, clouds: true, atmosphere: true, cityLights: true, autoRotate: DEFAULT_SPIN },
+  resolution: DEFAULT_RES,
+  // null entries mean "whatever the seed decided"; a filled entry pins that moon.
+  moonConfig: { count: null, list: [null, null, null] },
+  moonSel: 0,
 };
 
 const canvas = $('#stage');
@@ -55,6 +62,7 @@ function buildWorld({ veilMs = 0 } = {}) {
     atmosphere: state.sliders.atmosphere / 100,
     rings: state.layers.rings,
     moons: state.layers.moons,
+    moonConfig: state.moonConfig,
   });
   // Airless worlds are read through their craters, so give them one extra
   // subdivision: rims stay sharp instead of melting into soft bumps.
@@ -78,6 +86,7 @@ function buildWorld({ veilMs = 0 } = {}) {
 
   updateStats(planet.stats);
   renderChips();
+  renderMoonPanel();
   syncUrl();
   if (veilMs) {
     setTimeout(() => {
@@ -117,6 +126,17 @@ function syncUrl() {
   p.set('air', state.sliders.atmosphere);
   p.set('sun', state.sliders.sun);
   p.set('lang', state.lang);
+  // Layer toggles and detail used to be lost on share — now they travel too.
+  if (state.layers.rings !== null) p.set('rings', state.layers.rings ? 1 : 0);
+  if (!state.layers.clouds) p.set('clouds', 0);
+  if (!state.layers.atmosphere) p.set('atmo', 0);
+  if (!state.layers.cityLights) p.set('cities', 0);
+  if (state.layers.autoRotate !== DEFAULT_SPIN) p.set('spin', state.layers.autoRotate ? 1 : 0);
+  if (state.resolution !== DEFAULT_RES) p.set('res', state.resolution);
+  if (state.moonConfig.count !== null) p.set('moons', state.moonConfig.count);
+  state.moonConfig.list.forEach((e, i) => {
+    if (e) p.set(`m${i}`, `${e.size.toFixed(2)},${e.orbit.toFixed(2)},${e.type}`);
+  });
   history.replaceState(null, '', `#${p.toString()}`);
 }
 
@@ -134,6 +154,29 @@ function readUrl() {
   }
   const lang = normalizeLang(p.get('lang'));
   if (lang) state.lang = lang;
+  if (p.has('rings')) state.layers.rings = p.get('rings') !== '0';
+  if (p.has('clouds')) state.layers.clouds = p.get('clouds') !== '0';
+  if (p.has('atmo')) state.layers.atmosphere = p.get('atmo') !== '0';
+  if (p.has('cities')) state.layers.cityLights = p.get('cities') !== '0';
+  if (p.has('spin')) state.layers.autoRotate = p.get('spin') !== '0';
+  if (p.has('res')) {
+    const r = Number(p.get('res'));
+    if (Number.isFinite(r)) state.resolution = Math.max(3, Math.min(7, Math.round(r)));
+  }
+  if (p.has('moons')) {
+    const n = Number(p.get('moons'));
+    if (Number.isFinite(n)) state.moonConfig.count = Math.max(0, Math.min(3, Math.round(n)));
+  }
+  for (let i = 0; i < 3; i++) {
+    const raw = p.get(`m${i}`);
+    if (!raw) continue;
+    const [size, orbit, type] = raw.split(',');
+    const e = {};
+    if (Number.isFinite(Number(size))) e.size = Math.max(0.03, Math.min(0.3, Number(size)));
+    if (Number.isFinite(Number(orbit))) e.orbit = Math.max(1.4, Math.min(4.6, Number(orbit)));
+    if (MOON_TYPES.includes(type)) e.type = type;
+    if (Object.keys(e).length) state.moonConfig.list[i] = e;
+  }
   return true;
 }
 
@@ -181,6 +224,7 @@ function applyLang() {
   langSelect2.value = state.lang;
   renderSwatches();
   renderChips();
+  renderMoonPanel();
   renderCaption();
 }
 
@@ -213,7 +257,7 @@ const chipDefs = [
 
 function chipPressed(key) {
   if (key === 'rings') return state.layers.rings === null ? Boolean(currentWorld?.params.hasRings) : state.layers.rings;
-  if (key === 'moons') return state.layers.moons === null ? Boolean(currentWorld?.params.moonCount) : state.layers.moons > 0;
+  if (key === 'moons') return Boolean(currentWorld?.params.moonCount);
   return Boolean(state.layers[key]);
 }
 
@@ -240,17 +284,151 @@ $('#chips').addEventListener('click', (e) => {
     state.layers.rings = next;
     buildWorld();
   } else if (key === 'moons') {
-    state.layers.moons = next ? 1 : 0;
-    buildWorld();
+    state.moonConfig.count = next ? null : 0;
+    state.layers.moons = null;
+    refreshMoons();
   } else {
     state.layers[key] = next;
     renderer.show.clouds = state.layers.clouds;
     renderer.show.atmosphere = state.layers.atmosphere;
     renderer.show.cityLights = state.layers.cityLights;
     renderer.autoRotate = state.layers.autoRotate;
+    syncUrl();
   }
   renderChips();
 });
+
+/* ------------------------------------------------------------------- moons */
+
+// The panel edits one moon at a time; untouched moons keep whatever the seed
+// rolled. Sliders write into moonConfig, then only the satellites rebuild —
+// the planet mesh never regenerates for an orbit tweak.
+function refreshMoons() {
+  if (!currentWorld) return;
+  const palette = getPalette(state.paletteId);
+  currentWorld.params = deriveParams(state.seed, {
+    water: state.sliders.water / 100,
+    ruggedness: state.sliders.relief / 100,
+    continentScale: state.sliders.continents / 100,
+    clouds: state.sliders.clouds / 100,
+    atmosphere: state.sliders.atmosphere / 100,
+    rings: state.layers.rings,
+    moons: state.layers.moons,
+    moonConfig: state.moonConfig,
+  });
+  renderer.show.moons = currentWorld.params.moonCount > 0 && state.layers.moons !== false;
+  renderer.updateMoons(currentWorld);
+  updateStats(currentWorld.stats);
+  renderChips();
+  renderMoonPanel();
+  syncUrl();
+}
+
+function pinMoon(i) {
+  const cur = currentWorld.params.moons[i];
+  if (!state.moonConfig.list[i]) {
+    state.moonConfig.list[i] = { size: cur.radius, orbit: cur.distance, type: cur.type };
+  }
+  return state.moonConfig.list[i];
+}
+
+function renderMoonPanel() {
+  const panelEl = $('#moon-panel');
+  if (!panelEl || !currentWorld) return;
+  const count = currentWorld.params.moonCount;
+  const cfgCount = state.moonConfig.count;
+
+  const countWrap = $('#moon-count');
+  countWrap.innerHTML = '';
+  for (const val of [null, 0, 1, 2, 3]) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.type = 'button';
+    b.dataset.mcount = val === null ? 'auto' : String(val);
+    b.setAttribute('aria-pressed', String(cfgCount === val));
+    b.textContent = val === null ? t('moonAuto') : String(val);
+    countWrap.appendChild(b);
+  }
+
+  const tabs = $('#moon-tabs');
+  tabs.innerHTML = '';
+  state.moonSel = Math.max(0, Math.min(state.moonSel, Math.max(0, count - 1)));
+  for (let i = 0; i < count; i++) {
+    const b = document.createElement('button');
+    b.className = 'moon-tab';
+    b.type = 'button';
+    b.dataset.mtab = String(i);
+    b.setAttribute('aria-pressed', String(i === state.moonSel));
+    b.textContent = String(i + 1);
+    tabs.appendChild(b);
+  }
+
+  const controls = $('#moon-controls');
+  controls.hidden = count === 0;
+  tabs.hidden = count < 2;
+  if (count === 0) return;
+
+  const m = currentWorld.params.moons[state.moonSel];
+  const sizeInput = $('#moon-size');
+  const orbitInput = $('#moon-orbit');
+  sizeInput.value = Math.round(m.radius * 100);
+  orbitInput.value = Math.round(m.distance * 100);
+  paintSlider(sizeInput);
+  paintSlider(orbitInput);
+
+  const types = $('#moon-types');
+  types.innerHTML = '';
+  for (const ty of MOON_TYPES) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.type = 'button';
+    b.dataset.mtype = ty;
+    b.setAttribute('aria-pressed', String(m.type === ty));
+    b.textContent = t(`moon_${ty}`);
+    types.appendChild(b);
+  }
+
+  // Real units, Earth-mass primary: diameter in km, semi-major axis in planet
+  // radii, period from Kepler — the same law the animation obeys.
+  const km = Math.round(m.radius * 2 * 6371).toLocaleString();
+  const hours = moonPeriodHours(m.distance);
+  const period = hours < 10 ? hours.toFixed(1) : Math.round(hours).toLocaleString();
+  const spin = m.distance < LOCK_RADIUS ? t('moonLocked') : t('moonFree');
+  $('#moon-info').textContent = `Ø ${km} km · a ${m.distance.toFixed(2)} R⊕ · T ${period} h · ${spin}`;
+  $('#moon-warn').hidden = m.distance >= ROCHE_WARN;
+}
+
+$('#moon-count').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mcount]');
+  if (!b) return;
+  const v = b.dataset.mcount;
+  state.moonConfig.count = v === 'auto' ? null : Number(v);
+  state.layers.moons = null;
+  refreshMoons();
+});
+
+$('#moon-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mtab]');
+  if (!b) return;
+  state.moonSel = Number(b.dataset.mtab);
+  renderMoonPanel();
+});
+
+$('#moon-types').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mtype]');
+  if (!b) return;
+  pinMoon(state.moonSel).type = b.dataset.mtype;
+  refreshMoons();
+});
+
+for (const [sel, key, scale] of [['#moon-size', 'size', 100], ['#moon-orbit', 'orbit', 100]]) {
+  const input = $(sel);
+  input.addEventListener('input', () => {
+    pinMoon(state.moonSel)[key] = Number(input.value) / scale;
+    paintSlider(input);
+    refreshMoons();
+  });
+}
 
 function renderCaption() {
   const el = $('#seed-caption');

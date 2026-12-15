@@ -13,6 +13,38 @@ const mix = (a, b, t) => [
   a[2] + (b[2] - a[2]) * t,
 ];
 
+export const MOON_TYPES = ['rocky', 'icy', 'volcanic', 'carbon'];
+
+// Kepler's third law: T^2 ∝ a^3, so the angular rate falls off as a^-3/2.
+// The constant is tuned so a moon at ~2.1 planet radii keeps the pace the
+// old random speeds used to give; every other distance follows the physics.
+export function keplerSpeed(a) {
+  return 0.52 * Math.pow(Math.max(a, 0.5), -1.5);
+}
+
+// Real orbital period in hours for an Earth-mass primary (GM = 3.986e14 m^3/s^2),
+// with the planet drawn at Earth radius. a is in planet radii.
+export function moonPeriodHours(a) {
+  const metres = a * 6371e3;
+  return (2 * Math.PI * Math.sqrt(metres ** 3 / 3.986e14)) / 3600;
+}
+
+// Composition is not a coin flip: close-in moons get tidally heated (Io),
+// bright ones beyond the snow line keep their ice (Europa), and a few are
+// captured carbonaceous rubble (Phobos). Derived from draws already taken.
+export function moonTypeFor(tint, distance) {
+  if (distance < 2.05 && tint > 0.82) return 'volcanic';
+  if (tint > 0.62) return 'icy';
+  if (tint < 0.16) return 'carbon';
+  return 'rocky';
+}
+
+// Tidal locking radius: inside this the same face always points at the planet.
+export const LOCK_RADIUS = 3.0;
+// Rigid-body Roche limit for equal densities sits near 1.26 R; below ~1.6 the
+// tides are strong enough that a rubble pile would not survive long.
+export const ROCHE_WARN = 1.6;
+
 export function deriveParams(seed, overrides = {}) {
   const rng = mulberry32(hashString(seed) ^ 0x5bd1e995);
   const water = overrides.water ?? 0.5;
@@ -34,14 +66,51 @@ export function deriveParams(seed, overrides = {}) {
     seed: rng() * 100,
   };
   const baseMoonCount = rng() < 0.18 ? 0 : rng() < 0.72 ? 1 : 2;
-  const moons = Array.from({ length: 2 }, (_, i) => ({
-    radius: 0.09 + rng() * 0.07,
-    distance: 1.82 + i * 0.55 + rng() * 0.3,
-    speed: 0.12 + rng() * 0.22,
-    inclination: (rng() < 0.5 ? -1 : 1) * (0.16 + rng() * 0.22),
-    phase: rng() * Math.PI * 2,
-    tint: rng(),
-  }));
+  // The draw that used to be a random orbital speed now feeds the free-spin
+  // rate: speeds themselves come from Kepler's third law (see keplerSpeed),
+  // and the PRNG sequence stays byte-identical so old seeds keep their worlds.
+  const moons = Array.from({ length: 2 }, (_, i) => {
+    const radius = 0.09 + rng() * 0.07;
+    const distance = 1.82 + i * 0.55 + rng() * 0.3;
+    const spinJitter = rng();
+    const inclination = (rng() < 0.5 ? -1 : 1) * (0.16 + rng() * 0.22);
+    const phase = rng() * Math.PI * 2;
+    const tint = rng();
+    return {
+      radius, distance, spinJitter, inclination, phase, tint,
+      speed: keplerSpeed(distance),
+      type: moonTypeFor(tint, distance),
+    };
+  });
+  // A possible third moon lives on its own PRNG stream so drawing it never
+  // disturbs the main sequence (city density and clouds depend on it).
+  const mrng = mulberry32((hashString(seed) ^ 0x6a09e667) >>> 0);
+  const m3dist = 3.05 + mrng() * 0.75;
+  const m3tint = mrng();
+  moons.push({
+    radius: 0.05 + mrng() * 0.06,
+    distance: m3dist,
+    spinJitter: mrng(),
+    inclination: (mrng() < 0.5 ? -1 : 1) * (0.1 + mrng() * 0.3),
+    phase: mrng() * Math.PI * 2,
+    tint: m3tint,
+    speed: keplerSpeed(m3dist),
+    type: moonTypeFor(m3tint, m3dist),
+  });
+  // User configuration wins over the seed, applied after generation so the
+  // random draws above are never skipped.
+  const mc = overrides.moonConfig || {};
+  if (Array.isArray(mc.list)) {
+    for (let i = 0; i < 3; i++) {
+      const e = mc.list[i];
+      if (!e) continue;
+      const m = moons[i];
+      if (Number.isFinite(e.size)) m.radius = clamp(e.size, 0.03, 0.3);
+      if (Number.isFinite(e.orbit)) m.distance = clamp(e.orbit, 1.4, 4.6);
+      if (MOON_TYPES.includes(e.type)) m.type = e.type;
+      m.speed = keplerSpeed(m.distance);
+    }
+  }
   const cityDensity = rng() * 0.5 + 0.5;
   const cloudSeed = rng() * 100;
 
@@ -57,7 +126,7 @@ export function deriveParams(seed, overrides = {}) {
     spinSeed,
     hasRings: overrides.rings ?? baseRings,
     ring,
-    moonCount: overrides.moons ?? baseMoonCount,
+    moonCount: mc.count ?? overrides.moons ?? baseMoonCount,
     moons,
     cityDensity,
     cloudSeed,
@@ -340,8 +409,12 @@ function computeNormals(positions, indices, count) {
   return normals;
 }
 
-// A small cratered moon: icosphere with noise-driven greys.
-export function generateMoon(radius, tint) {
+// Four families of moon, each with its own albedo and surface story:
+// cratered rock, bright ice veined with lineae, sulphur-stained volcanic,
+// and near-black carbonaceous rubble.
+export const MOON_ALBEDO = { rocky: 0.8, icy: 1.25, volcanic: 0.95, carbon: 0.4 };
+
+export function generateMoon(radius, tint, type = 'rocky') {
   const g = icosphere(3);
   const seed = Math.floor(tint * 1e6);
   const noise = createSimplex3D(seed);
@@ -350,11 +423,36 @@ export function generateMoon(radius, tint) {
     const x = g.positions[i * 3], y = g.positions[i * 3 + 1], z = g.positions[i * 3 + 2];
     const n1 = 0.5 + 0.5 * fbm(noise, x * 2.2, y * 2.2, z * 2.2, 4);
     const crater = ridged(noise, x * 6, y * 6, z * 6, 3);
-    const shade = clamp(0.55 + n1 * 0.35 - crater * 0.18, 0.2, 1);
-    const warm = 0.82 + tint * 0.18;
-    colors[i * 3] = shade * 0.92;
-    colors[i * 3 + 1] = shade * warm * 0.88;
-    colors[i * 3 + 2] = shade * 0.8;
+    let c;
+    if (type === 'icy') {
+      // Europa: a bright water-ice shell, scored by rust-coloured lineae where
+      // the shell cracked and something from below seeped through.
+      const base = clamp(0.8 + n1 * 0.16 - crater * 0.05, 0.6, 1);
+      c = [base * 0.93, base * 0.96, base];
+      const lineae = smoothstep(0.72, 0.94, ridged(noise, x * 3.1 + 9.0, y * 3.1, z * 3.1, 2));
+      c = mix(c, [0.58, 0.44, 0.34], lineae * 0.55);
+    } else if (type === 'volcanic') {
+      // Io: sulphur dioxide frost painted yellow-orange, pocked by dark
+      // calderas where the tidal heat breaks out.
+      const base = 0.72 + n1 * 0.24;
+      c = [base * 0.95, base * 0.78, base * 0.34];
+      const patch = smoothstep(0.55, 0.85, fbm(noise, x * 3.4 + 4.0, y * 3.4, z * 3.4, 3));
+      c = mix(c, [0.82, 0.45, 0.2], patch * 0.6);
+      const caldera = smoothstep(0.68, 0.92, ridged(noise, x * 5.2, y * 5.2 + 7.0, z * 5.2, 2));
+      c = mix(c, [0.2, 0.12, 0.07], caldera * 0.8);
+    } else if (type === 'carbon') {
+      // Phobos-class: carbonaceous chondrite reflects almost nothing.
+      const shade = clamp(0.1 + n1 * 0.09 - crater * 0.05, 0.04, 0.24);
+      c = [shade, shade * 0.97, shade * 0.92];
+    } else {
+      // Luna-class grey regolith, maria as the darker low-frequency patches.
+      const shade = clamp(0.55 + n1 * 0.35 - crater * 0.18, 0.2, 1);
+      const warm = 0.82 + tint * 0.18;
+      c = [shade * 0.92, shade * warm * 0.88, shade * 0.8];
+    }
+    colors[i * 3] = c[0];
+    colors[i * 3 + 1] = c[1];
+    colors[i * 3 + 2] = c[2];
   }
   const pos = new Float32Array(g.positions.length);
   for (let i = 0; i < g.positions.length; i++) pos[i] = g.positions[i] * radius;
