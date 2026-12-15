@@ -843,6 +843,7 @@ function syncSheet() {
    the throw speed, and clicks that were really drags never reach the controls.
    A downward pull that begins mid-scroll belongs to the list, not the sheet.
 ---------------------------------------------------------------------------- */
+const fabPanel = $('#fab-panel');
 const SHEET_HALF = 0.6, SHEET_FULL = 0.88;
 const sheet = { id: null, active: false, mode: null, startX: 0, startY: 0, startH: 0, scrollTop0: 0, fromGrip: false, v: 0, lastY: 0, lastT: 0 };
 let sheetExpanded = false;
@@ -864,11 +865,13 @@ function applySheetHeight() {
 function openSheet(expand) {
   sheetExpanded = !!expand;
   panel.classList.add('open');
+  fabPanel.setAttribute('aria-expanded', 'true');
   applySheetHeight();
   syncSheet();
 }
 function closeSheet() {
   panel.classList.remove('open');
+  fabPanel.setAttribute('aria-expanded', 'false');
   sheetExpanded = false;
   syncSheet();
   // the exit transition clears the pixel height; the timer is the safety net
