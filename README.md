@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.8** — portrait framing: the camera now sizes itself to the shape of the frame instead of assuming a desktop window. A phone gets a real system shot — the world at a size worth looking at, with the moon on screen for most of its lap — rather than a planet cropped at the edges with the satellite permanently outside the frame. Resizing or rotating recomputes the distance, unless you have zoomed yourself.
+
 **1.7** — moons shadow the rings: a satellite passing between the sun and the sheet now punches a soft gap through the bands, the same way it already darkened the ground. The notch travels with the orbit, so the ansae and the far arc break in sequence instead of staying continuous.
 
 **1.6** — moons with a night side: every satellite is tidally locked, holding one face toward its planet with a slow libration, so the crater field turns as it orbits instead of standing still. The side facing away from the sun now catches the planet's bounce — dim, blue-green on a terra world — so it falls off into shadow instead of cutting out to flat black, and a moon crossing the disc reads as a silhouette with a lit rim.
