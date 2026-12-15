@@ -160,7 +160,7 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 - Rings do not cast shadows on the planet, and moons do not eclipse anything.
 - The ocean is a smooth shell: no waves, no bathymetry.
 - Gas giants are still a single shell: storms drift and dissolve, but they never merge or tear apart.
-- Rings do not shade the planet, and moons never eclipse it.
+- Moons never eclipse the planet, and nothing casts a shadow on a moon.
 - City lights are decorative — nothing is actually simulated.
 - `WebGL2` is required; very old browsers get a friendly message instead of a planet.
 
@@ -174,6 +174,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 - [ ] `prefers-reduced-motion` polish
 
 ## Changelog
+
+**1.3** — ring shadows, both ways: the planet gets a banded shadow under its rings and the rings go dark where the planet blocks the sun. Airless worlds are generated one subdivision deeper, so crater rims stay crisp instead of melting into bumps. Gas giant ovals now ride a sheared, churning deck: they stretch, tear into lobes and swell again instead of sitting still.
 
 **1.2** — cloud shadows: the ground (and the sea) now darkens under a passing deck, sampled from the same field that draws the clouds; gas giants get three drifting anticyclones instead of baked-in spots; airless worlds swap the ridged-noise "fish scales" for a real crater field — 220 impacts with bowls, rims and bright ejecta.
 
