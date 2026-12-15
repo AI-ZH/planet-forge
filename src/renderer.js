@@ -76,6 +76,10 @@ export class PlanetRenderer {
     this.autoRotate = true;
     this.sunAzimuth = -0.75;
     this.show = { clouds: true, atmosphere: true, rings: true, moons: true, cityLights: true };
+    // Phone layout: while the control sheet is up, the frame lifts so the world
+    // stays visible in the strip above it instead of hiding behind the glass.
+    this.sheetInset = 0;
+    this.sheetInsetTarget = 0;
     this.world = null;
 
     // Static shells reused by every world
@@ -236,6 +240,7 @@ export class PlanetRenderer {
     this.spin += dt * 0.045;
     this.cloudSpin += dt * 0.058;
     this.camera.distance += (this.camera.target - this.camera.distance) * Math.min(1, dt * 9);
+    this.sheetInset += (this.sheetInsetTarget - this.sheetInset) * Math.min(1, dt * 7);
 
     const world = this.world;
     if (!world) return;
@@ -254,6 +259,12 @@ export class PlanetRenderer {
     ];
     this.lastDistance = distance;
     const proj = perspective(fov, aspect, 0.05, 200);
+    if (this.sheetInset > 0.002) {
+      const k = this.sheetInset;
+      proj[9] = -0.58 * k;       // clip.y += shift * depth, i.e. a constant NDC lift
+      proj[0] *= 1 - 0.1 * k;
+      proj[5] *= 1 - 0.1 * k;
+    }
     const view = lookAt(eye, [0, 0, 0], [0, 1, 0]);
     const sun = this.sunDirection();
     const pal = world.palette;

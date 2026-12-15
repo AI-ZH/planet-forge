@@ -581,10 +581,17 @@ requestAnimationFrame(() => {
   buildWorld({ veilMs: 900 });
   requestAnimationFrame(frame);
   if (wantGallery) setTimeout(() => openGallery(), 400);
-  if (openPanel) panel.classList.add('open');
+  if (openPanel) { panel.classList.add('open'); syncSheet(); }
   if (cinemaMode) app.classList.add('ui-hidden');
 });
 
-// Mobile: the control panel is a bottom sheet.
-$('#fab-panel').addEventListener('click', () => panel.classList.toggle('open'));
-$('#panel-handle').addEventListener('click', () => panel.classList.toggle('open'));
+// Mobile: the control panel is a bottom sheet. The renderer lifts its framing
+// while the sheet is up, so the world under your thumb stays in view.
+const narrowQuery = window.matchMedia('(max-width: 900px)');
+function syncSheet() {
+  renderer.sheetInsetTarget = narrowQuery.matches && panel.classList.contains('open') ? 1 : 0;
+}
+$('#fab-panel').addEventListener('click', () => { panel.classList.toggle('open'); syncSheet(); });
+$('#panel-handle').addEventListener('click', () => { panel.classList.toggle('open'); syncSheet(); });
+narrowQuery.addEventListener('change', syncSheet);
+panel.addEventListener('transitionend', syncSheet);
