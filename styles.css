@@ -358,6 +358,7 @@ input[type="range"]::-moz-range-thumb {
   transition: opacity .35s ease;
 }
 .readout > div { display: flex; flex-direction: column; gap: 2px; }
+.readout > div[hidden] { display: none; }
 .readout .k { color: var(--muted); font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; }
 .readout .v { font-variant-numeric: tabular-nums; color: #dce8f8; }
 

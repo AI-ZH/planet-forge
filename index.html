@@ -16,7 +16,7 @@
 <meta name="twitter:image" content="assets/og.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25'%3E%3Cstop offset='0' stop-color='%23ffe2a8'/%3E%3Cstop offset='.55' stop-color='%234ab6a6'/%3E%3Cstop offset='1' stop-color='%23102a4a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='24' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23a8d8ff' stroke-opacity='.45' stroke-width='2'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="styles.css" />
-</head>
+<script>window.addEventListener('error',e=>{document.title='ERR: '+(e.message||'')+' @ '+(e.filename||'').split('/').pop()+':'+e.lineno;});</script></head>
 <body>
 <div class="app" id="app">
   <canvas id="stage" aria-label="Procedural planet viewer"></canvas>
@@ -128,6 +128,7 @@
     <div><span class="k" data-i18n="land">Land</span><span class="v" id="stat-land">—</span></div>
     <div><span class="k" data-i18n="peak">Peak</span><span class="v" id="stat-peak">—</span></div>
     <div><span class="k" data-i18n="tris">Triangles</span><span class="v" id="stat-tris">—</span></div>
+    <div id="stat-moons-row" hidden><span class="k" data-i18n="moons">Moons</span><span class="v" id="stat-moons">—</span></div>
   </div>
 
   <p class="hint" id="hint" data-i18n="hint">Drag to orbit · Scroll to zoom · Space for a new world · H to hide the UI</p>

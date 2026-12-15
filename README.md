@@ -175,6 +175,8 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Changelog
 
+**1.5** — moons you can actually see: a world with satellites now opens on a system-wide shot, pulled back until the orbit sits inside the frame, and the readout carries a moons counter. Fixed a scale bug that drew every moon at a seventh of its real size, so satellites are solid discs with cratered terrain rather than stray pixels, and the shadow they cast finally matches the body casting it. Orbits were tucked in so a two-moon system still composes. Zoom in and the camera stays where you put it; a new world hands the framing back to the generator.
+
 **1.4** — moons now cast shadows: a soft dark spot slides across the ground and the sea while a moon passes between the planet and the sun, and a moon that drifts into the planet's shadow dims instead of staying lit. Rings get optical thickness: seen near edge-on a band gathers up to five layers of particles, so the ansae turn denser and the far side reads as a different sheet rather than a flat decal, and the ring dims as the sunlight grazes its plane.
 
 **1.3** — ring shadows, both ways: the planet gets a banded shadow under its rings and the rings go dark where the planet blocks the sun. Airless worlds are generated one subdivision deeper, so crater rims stay crisp instead of melting into bumps. Gas giant ovals now ride a sheared, churning deck: they stretch, tear into lobes and swell again instead of sitting still.
