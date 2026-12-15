@@ -179,6 +179,9 @@ export class PlanetRenderer {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      // The frame shape decides how far back a system shot has to sit, so a
+      // phone-sized canvas gets its distance recalculated once it knows its size.
+      if (!this.userZoomed && this.world) this.camera.target = this.systemDistance(this.world);
     }
   }
 
@@ -191,7 +194,7 @@ export class PlanetRenderer {
 
   zoom(delta) {
     this.userZoomed = true;
-    this.camera.target = clamp(this.camera.target * (1 + delta), 1.55, 9.0);
+    this.camera.target = clamp(this.camera.target * (1 + delta), 1.55, 16.0);
   }
 
   // Worlds with moons read better as a system: pull back until the outermost
@@ -207,6 +210,15 @@ export class PlanetRenderer {
     const aspect = width && height ? width / height : 1;
     const fov = (36 * Math.PI) / 180;
     const half = Math.tan(fov / 2) * Math.min(1, aspect);
+    // A tall frame is the tight axis, and the orbit lies almost flat, so fitting
+    // the whole orbit on a phone would shrink the planet to a marble. Compromise:
+    // keep the world at a size worth looking at, and only pull back enough that
+    // the moon is on screen for most of its lap instead of all of it.
+    if (aspect < 1) {
+      const planetFit = 1 / (0.42 * half);
+      const orbitFit = far / (0.86 * half);
+      return clamp(Math.max(planetFit, orbitFit * 0.78), 4.5, 16.0);
+    }
     return clamp(far / (0.86 * half), 4.5, 9.0);
   }
 
