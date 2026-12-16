@@ -41,10 +41,40 @@ let renderer;
 try {
   renderer = new PlanetRenderer(canvas);
 } catch (err) {
-  document.body.innerHTML =
-    '<p style="color:#dfe8f5;font:14px/1.6 sans-serif;padding:40px;max-width:520px;margin:auto">' +
-    'Planet Forge needs WebGL2, which this browser or device does not provide.</p>';
+  showFallback('unsupported');
   throw err;
+}
+
+// The GPU can also walk away mid-session (tab slept, driver reset): show the
+// same way out rather than leave a dead black canvas.
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  showFallback('lost');
+});
+
+// A styled page in the visitor's own language, with one way forward. The seed
+// lives in the URL, so a reload puts the world back exactly where it was.
+function showFallback(kind) {
+  const lost = kind === 'lost';
+  const say = (key) => translate(state.lang, key);
+  const box = $('#fallback');
+  if (!box) return;
+  app.hidden = true;
+  box.hidden = false;
+  document.documentElement.lang = state.lang;
+  const title = $('#fallback-title');
+  const body = $('#fallback-body');
+  title.textContent = say(lost ? 'fallbackLostTitle' : 'fallbackTitle');
+  body.textContent = say(lost ? 'fallbackLostBody' : 'fallbackBody');
+  box.querySelectorAll('[data-i18n]').forEach((el) => {
+    if (el !== title && el !== body) el.textContent = say(el.dataset.i18n);
+  });
+  const tips = $('#fallback-tips');
+  if (tips) tips.hidden = lost;          // a lost context is not a "your browser is old" problem
+  const still = $('#fallback-still');
+  if (still) still.alt = say('fallbackStill');
+  const retry = $('#btn-fallback-retry');
+  if (retry) retry.onclick = () => location.reload();
 }
 
 /* ------------------------------------------------------------------ world */
@@ -986,3 +1016,29 @@ panel.addEventListener('transitionend', (e) => {
   }
   syncSheet();
 });
+
+/* ---- first-run touch hint ---------------------------------------------------
+   A phone shows no controls and no keyboard shortcuts, so nothing tells a new
+   visitor the planet can be spun. Show the pill once, drop it on first touch,
+   and remember that it was seen.
+---------------------------------------------------------------------------- */
+(() => {
+  const hint = $('#hint-touch');
+  if (!hint || !narrowQuery.matches || panel.classList.contains('open') || openPanel || cinemaMode) return;
+  let seen = false;
+  try { seen = !!localStorage.getItem('planet-forge:gesture-hint'); } catch (_) { seen = true; }
+  if (seen) return;
+  hint.hidden = false;
+  requestAnimationFrame(() => hint.classList.add('show'));
+  let gone = false;
+  const dismiss = () => {
+    if (gone) return;
+    gone = true;
+    clearTimeout(timer);
+    hint.classList.remove('show');
+    try { localStorage.setItem('planet-forge:gesture-hint', '1'); } catch (_) {}
+    setTimeout(() => { hint.hidden = true; }, 500);
+  };
+  const timer = setTimeout(dismiss, 6000);
+  canvas.addEventListener('pointerdown', dismiss, { passive: true });
+})();
