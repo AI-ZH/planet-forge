@@ -33,6 +33,72 @@ float fbm3(vec3 p) {
 }
 `;
 
+// Linear-light pipeline + physically based shading primitives.
+// Palette hex values and baked vertex colours are authored as sRGB, so they are
+// decoded before lighting; the HDR result is filmic-tonemapped (ACES fit by
+// Narkowicz) and encoded back to sRGB on output. References: the sRGB transfer
+// function (IEC 61966-2-1); ACES filmic tone map; Oren & Nayar (1994) rough
+// diffuse; Cook-Torrance microfacet specular with GGX distribution, Smith
+// geometry and Schlick Fresnel (Walter et al. 2007; Karis, SIGGRAPH 2013).
+const PBR = /* glsl */ `
+const float PI = 3.14159265359;
+
+vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+vec3 toSrgb(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
+
+vec3 acesFilm(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+vec3 grade(vec3 linear, float exposure) {
+  return toSrgb(acesFilm(max(linear, vec3(0.0)) * exposure));
+}
+
+// Oren-Nayar rough diffuse: Lambert broadened by facet self-shadowing.
+// ndl = cos incident, ndv = cos view, ldv = cos between light and view.
+float orenNayar(float ndl, float ndv, float ldv, float sigma) {
+  float s2 = sigma * sigma;
+  float A = 1.0 - 0.5 * s2 / (s2 + 0.33);
+  float B = 0.45 * s2 / (s2 + 0.09);
+  float ti = acos(clamp(ndl, 0.0, 1.0));
+  float tr = acos(clamp(ndv, 0.0, 1.0));
+  float alpha = max(ti, tr);
+  float beta = min(ti, tr);
+  float sinL = sin(ti);
+  float sinV = sin(tr);
+  float cosPhi = 0.0;
+  float denom = sinL * sinV;
+  if (denom > 1e-4) cosPhi = clamp((ldv - ndl * ndv) / denom, -1.0, 1.0);
+  float rough = B * max(0.0, cosPhi) * sin(alpha) * tan(beta);
+  return max(ndl, 0.0) * (A + rough);
+}
+
+float dGgx(float noH, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float d = noH * noH * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * d * d, 1e-5);
+}
+
+float gSchlick(float noX, float roughness) {
+  float k = pow(roughness + 1.0, 2.0) / 8.0;
+  return noX / (noX * (1.0 - k) + k + 1e-5);
+}
+
+float gSmith(float noV, float noL, float roughness) {
+  return gSchlick(noV, roughness) * gSchlick(noL, roughness);
+}
+
+vec3 fSchlick(float voH, vec3 f0) {
+  return f0 + (1.0 - f0) * pow(clamp(1.0 - voH, 0.0, 1.0), 5.0);
+}
+`;
+
 // One definition of the cloud field so the shell and the shadow it casts on the
 // ground can never drift apart.
 // Shadow cast by the ring plane: intersect the sun ray with the plane, ask the
@@ -141,6 +207,7 @@ void main() {
 export const PLANET_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${PBR}
 ${CLOUD_FIELD}
 ${RING_SHADE}
 ${MOON_SHADE}
@@ -182,27 +249,35 @@ out vec4 fragColor;
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorld);
+  float ndv = max(dot(N, V), 0.001);
   float landMask = smoothstep(0.0, 0.03, vElev);
 
   // Per-pixel surface grain. Vertex colours alone read as smooth plastic when
-  // you zoom in, so mottle the albedo and tilt the normal a touch.
+  // you zoom in, so mottle the (linear) albedo and tilt the normal a touch.
   float dLarge = fbm3(vWorld * 7.5 + 3.7);
   float dFine = vnoise(vWorld * 46.0);
-  vec3 albedo = vColor * mix(1.0, 0.93 + 0.14 * dLarge, landMask);
+  vec3 albedo = toLinear(vColor);
+  albedo *= mix(1.0, 0.93 + 0.14 * dLarge, landMask);
   albedo *= mix(1.0, 0.965 + 0.07 * dFine, landMask);
 
-  float b0 = vnoise(vWorld * 18.0);
+  // Micro-relief normal: central-difference gradient of a detail field. The
+  // epsilon is a fraction of the feature wavelength and the difference is
+  // divided by it, so the tilt stays physically scaled if either changes.
+  float bumpFreq = 22.0;
+  float bumpEps = 0.02;
+  float b0 = vnoise(vWorld * bumpFreq);
   vec3 grad = vec3(
-    vnoise(vWorld * 18.0 + vec3(0.05, 0.0, 0.0)) - b0,
-    vnoise(vWorld * 18.0 + vec3(0.0, 0.05, 0.0)) - b0,
-    vnoise(vWorld * 18.0 + vec3(0.0, 0.0, 0.05)) - b0);
-  N = normalize(N - grad * (3.5 * landMask * uBump));
+    vnoise(vWorld * bumpFreq + vec3(bumpEps, 0.0, 0.0)) - b0,
+    vnoise(vWorld * bumpFreq + vec3(0.0, bumpEps, 0.0)) - b0,
+    vnoise(vWorld * bumpFreq + vec3(0.0, 0.0, bumpEps)) - b0) / bumpEps;
+  N = normalize(N - grad * (0.012 * landMask * uBump));
   float ndl = dot(N, uSunDir);
+  ndv = max(dot(N, V), 0.001);
   float day = max(ndl, 0.0);
   float terminator = smoothstep(-0.28, 0.35, ndl);
 
-  vec3 sky = uSkyColor * 0.42 + vec3(0.06, 0.075, 0.11);
-  vec3 ambient = mix(vec3(0.035, 0.04, 0.05), sky, N.y * 0.5 + 0.5);
+  vec3 sky = toLinear(uSkyColor);
+  vec3 ambient = mix(vec3(0.026, 0.03, 0.042), sky * 0.42, N.y * 0.5 + 0.5);
   // Cloud shadow: look up the cloud deck along the sun ray and darken the
   // ground it covers. Only the direct sun term is affected.
   float shadow = 1.0;
@@ -219,8 +294,12 @@ void main() {
   // Total lunar eclipse: the only sunlight reaching the moon has been
   // filtered through the planet's atmosphere, which scatters the blue out
   // and leaves copper red. Airless worlds get no red — just darkness.
-  vec3 sunTint = mix(vec3(1.0, 0.965, 0.9), vec3(1.0, 0.32, 0.15), uEclipse);
-  vec3 sun = sunTint * day * 1.35 * shadow * uDim;
+  vec3 sunTint = toLinear(mix(vec3(1.0, 0.965, 0.9), vec3(1.0, 0.32, 0.15), uEclipse));
+  // Regolith, soil and cloud decks are rough diffuse surfaces; the roughness
+  // falls slightly for gas bands, which are fine suspended droplets.
+  float sigma = mix(0.38, 0.68, landMask) * mix(0.55, 1.0, uGas);
+  float diffuse = orenNayar(max(ndl, 0.0), ndv, dot(uSunDir, V), sigma);
+  vec3 sun = sunTint * diffuse * 1.85 * shadow * uDim;
 
   // In the umbra there is no local sky to scatter blue fill: the ambient
   // term collapses with the direct light so the refracted copper reads.
@@ -231,7 +310,7 @@ void main() {
   // limb facing the planet picks up a dim bounce instead of going dead black.
   if (uShine > 0.001) {
     float facing = max(dot(N, uShineDir), 0.0);
-    col += albedo * uShineColor * (facing * facing * uShine) * uDim;
+    col += albedo * toLinear(uShineColor) * (facing * facing * uShine) * uDim;
   }
 
   // Total eclipse: the umbra is not black. Sunlight grazing the planet's limb
@@ -240,7 +319,7 @@ void main() {
   // and sunset on the world at once. Airless worlds set uEclipse to 0.
   if (uEclipse > 0.001) {
     float ringFacing = max(dot(N, uShineDir), 0.0);
-    col += albedo * vec3(1.0, 0.33, 0.16) * (0.3 + 0.7 * ringFacing) * uEclipse * 0.85;
+    col += albedo * toLinear(vec3(1.0, 0.33, 0.16)) * (0.3 + 0.7 * ringFacing) * uEclipse * 0.85;
   }
 
   // Gas giants: drifting anticyclones. They live in object space so they ride
@@ -274,14 +353,14 @@ void main() {
       m *= mix(0.2, 1.0, smoothstep(0.36, 0.62, churn));
       spot = max(spot, m * (0.5 + 0.5 * pulse));
     }
-    vec3 spotCol = uSpotColor * (0.5 + 1.0 * lum);
+    vec3 spotCol = toLinear(uSpotColor) * (0.5 + 1.0 * lum);
     col = mix(col, spotCol, spot * 0.7);
     col *= 1.0 - spot * 0.12;
   }
 
-  // soft sheen on grazing slopes
-  float sheen = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-  col += uSkyColor * sheen * 0.16 * terminator;
+  // soft atmospheric sheen on grazing slopes
+  float sheen = pow(1.0 - ndv, 4.0);
+  col += sky * sheen * 0.22 * terminator;
 
   // cities glow on the night side, only on land
   float land = landMask;
@@ -290,17 +369,19 @@ void main() {
   float dots = smoothstep(0.74, 0.95, vnoise(vWorld * 90.0));
   float coast = smoothstep(0.02, 0.18, vElev);
   float lights = land * night * region * dots * coast * uCityAmount;
-  col += uCityColor * lights * 1.15;
+  // HDR emission: ACES rolls the brightest clusters into warm white instead
+  // of clipping straight to the city colour.
+  col += toLinear(uCityColor) * lights * 1.9;
 
   // Molten seams: hot cracks between crust plates, brightest along the shore
   // and unaffected by daylight so they still burn on the night side.
   if (uGlowStrength > 0.001) {
     float seams = smoothstep(0.55, 0.95, fbm3(vWorld * 7.5 + vec3(0.0, uTime * 0.01, 0.0)));
     float shore = smoothstep(0.09, 0.0, vElev);
-    col += uGlowColor * uGlowStrength * (seams * (0.35 + shore * 1.4));
+    col += toLinear(uGlowColor) * uGlowStrength * (seams * (0.35 + shore * 1.4)) * 1.7;
   }
 
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(grade(col, 1.0), 1.0);
 }`;
 
 export const OCEAN_VS = /* glsl */ `#version 300 es
@@ -325,6 +406,7 @@ void main() {
 export const OCEAN_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${PBR}
 ${CLOUD_FIELD}
 ${RING_SHADE}
 ${MOON_SHADE}
@@ -352,26 +434,46 @@ uniform vec3 uMoons[3];
 uniform float uMoonRad[3];
 out vec4 fragColor;
 
+// Two drifting octaves of sea state: long swell plus short chop, sampled in
+// object space so the field rides the planet's rotation.
+float waveHeight(vec3 p, float t) {
+  float swell = vnoise(p * 12.0 + vec3(t * 0.20, 0.0, t * 0.12));
+  float chop = vnoise(p * 30.0 - vec3(t * 0.34, t * 0.15, 0.0));
+  return swell * 0.65 + chop * 0.35;
+}
+
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorld);
-  float ndl = dot(N, uSunDir);
-  float day = max(ndl, 0.0);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
 
   if (uLava > 0.5) {
     // Molten ocean: slow crust flow, hot channels, glow that ignores the sun.
     vec3 q = vWorld * 5.5 + vec3(0.0, uTime * 0.012, uTime * 0.006);
     float crust = fbm3(q);
     float channels = smoothstep(0.52, 0.86, fbm3(q * 2.3 + 11.0));
-    vec3 molten = mix(uDeep * 2.2, uShallow, 0.35 + 0.65 * crust);
-    molten = mix(molten, vec3(1.0, 0.78, 0.32), channels * 0.55);
+    vec3 molten = mix(toLinear(uDeep) * 2.2, toLinear(uShallow), 0.35 + 0.65 * crust);
+    molten = mix(molten, toLinear(vec3(1.0, 0.78, 0.32)), channels * 0.55);
     molten *= 1.0 + 0.35 * smoothstep(0.2, 0.9, crust);
-    vec3 Vv = V;
-    molten += uShallow * pow(max(dot(N, Vv), 0.0), 2.0) * 0.25;
-    fragColor = vec4(molten, 1.0);
+    molten += toLinear(uShallow) * pow(max(dot(N, V), 0.0), 2.0) * 0.25;
+    fragColor = vec4(grade(molten, 1.0), 1.0);
     return;
   }
+
+  // Wind-driven micro facets: finite-difference slope of the wave field in
+  // the tangent plane, so shading shimmers without moving the silhouette.
+  vec3 T = normalize(cross(abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
+  vec3 B = cross(N, T);
+  float we = 0.03;
+  float hC = waveHeight(vWorld, uTime);
+  float hT = waveHeight(vWorld + T * we, uTime);
+  float hB = waveHeight(vWorld + B * we, uTime);
+  N = normalize(N - (T * (hT - hC) + B * (hB - hC)) * 0.32);
+
+  float ndl = dot(N, uSunDir);
+  float day = max(ndl, 0.0);
+  float ndv = max(dot(N, V), 0.001);
+  // Water is a dielectric with normal-incidence F0 ~ 0.02 (Schlick).
+  float fres = fSchlick(ndv, vec3(0.02)).x;
 
   float shadow = 1.0;
   if (uShadow > 0.001) {
@@ -383,15 +485,29 @@ void main() {
   for (int mi = 0; mi < 3; mi++) {
     shadow *= moonShadow(vWorld, uSunDir, uMoons[mi], uMoonRad[mi]);
   }
-  vec3 col = mix(uDeep, uShallow, fres * 0.85);
-  col *= (0.16 * uAmbient + day * 1.05 * shadow);
-  col += uSkyColor * fres * 0.35;
 
+  vec3 deep = toLinear(uDeep);
+  vec3 shallow = toLinear(uShallow);
+  vec3 sky = toLinear(uSkyColor);
+  vec3 col = mix(deep, shallow, fres * 0.9);
+  col *= (0.17 * uAmbient + day * 1.08 * shadow);
+  // At grazing angles the sea mirrors the sky (Fresnel reflection).
+  col += sky * fres * 0.38;
+
+  // Sun glint: Cook-Torrance GGX microfacets. Wave normals above broaden the
+  // highlight naturally; roughness also breathes with the sea state.
   vec3 H = normalize(uSunDir + V);
-  float spec = pow(max(dot(N, H), 0.0), 180.0) * 0.85 * smoothstep(-0.05, 0.25, ndl);
-  col += vec3(1.0, 0.94, 0.85) * spec;
+  float noH = max(dot(N, H), 0.0);
+  float noL = max(ndl, 0.0);
+  float rough = clamp(0.06 + 0.07 * vnoise(vWorld * 3.0 + uTime * 0.05), 0.05, 0.24);
+  float D = dGgx(noH, rough);
+  float G = gSmith(ndv, noL, rough);
+  vec3 F = fSchlick(max(dot(H, V), 0.0), vec3(0.02));
+  vec3 specBRDF = D * G * F / max(4.0 * ndv * noL, 1e-4);
+  float glintGate = smoothstep(-0.08, 0.18, ndl) * shadow;
+  col += vec3(1.0, 0.95, 0.86) * specBRDF * noL * 2.1 * glintGate;
 
-  fragColor = vec4(col, 0.95);
+  fragColor = vec4(grade(col, 1.0), 0.95);
 }`;
 
 export const CLOUD_VS = /* glsl */ `#version 300 es
@@ -412,6 +528,7 @@ void main() {
 export const CLOUD_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${PBR}
 ${CLOUD_FIELD}
 in vec3 vWorld;
 in vec3 vNormal;
@@ -431,10 +548,20 @@ void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorld);
   float light = max(dot(N, uSunDir), 0.0);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 2.0);
-  vec3 col = uTint * (0.22 + light * 1.25) + uTint * fres * 0.15;
+  float ndv = max(dot(N, V), 0.0);
+  float fres = pow(1.0 - ndv, 2.0);
+  vec3 tint = toLinear(uTint);
+  // Thin cloud decks forward-scatter sunlight, so back-lit edges get a
+  // silver lining (Henyey-Greenstein-like forward lobe, g ~ 0.6).
+  // Phase angle is measured along photon travel (-L) toward the eye.
+  float cosSV = dot(V, -uSunDir);
+  float g = 0.6;
+  float phase = (1.0 - g * g) / max(pow(1.0 + g * g - 2.0 * g * cosSV, 1.5), 1e-3);
+  float silver = phase * smoothstep(0.1, 0.9, cloud) * light;
+  vec3 col = tint * (0.16 + light * 1.2) + tint * fres * 0.12
+           + vec3(1.0, 0.92, 0.8) * silver * 0.10;
 
-  fragColor = vec4(col, cloud * 0.92);
+  fragColor = vec4(grade(col, 1.0), cloud * 0.92);
 }`;
 
 export const ATMOSPHERE_VS = /* glsl */ `#version 300 es
@@ -454,6 +581,7 @@ void main() {
 
 export const ATMOSPHERE_FS = /* glsl */ `#version 300 es
 precision highp float;
+${PBR}
 in vec3 vWorld;
 in vec3 vNormal;
 uniform vec3 uSunDir;
@@ -465,11 +593,24 @@ out vec4 fragColor;
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorld);
-  float rim = pow(1.0 - abs(dot(N, V)), 3.2);
-  float halo = pow(1.0 - abs(dot(N, V)), 1.3) * 0.1;
-  float sunFacing = smoothstep(-0.55, 0.8, dot(N, uSunDir));
-  float intensity = (rim * 1.15 + halo) * (0.1 + 1.1 * sunFacing) * uDensity;
-  fragColor = vec4(uColor * intensity, intensity);
+  float mu = abs(dot(N, V));
+  // Grazing rays cross a much longer column of air; the power-law limb is
+  // the thin-shell single-scattering approximation to that optical depth.
+  float rim = pow(1.0 - mu, 3.0);
+  float halo = pow(1.0 - mu, 1.4) * 0.12;
+  float ndl = dot(N, uSunDir);
+  float day = smoothstep(-0.45, 0.7, ndl);
+  // Rayleigh phase function P(theta) = 3/4 (1 + cos^2 theta).
+  float cosTheta = dot(V, -uSunDir);
+  float rayleigh = 0.75 * (1.0 + cosTheta * cosTheta);
+  // Near the terminator the long path scatters blue out and leaves warm
+  // sunset tones — the limb counterpart of the blood-moon refraction.
+  float twilight = exp(-pow(ndl / 0.22, 2.0)) * smoothstep(-0.7, -0.05, ndl);
+  vec3 scatter = mix(toLinear(uColor), vec3(1.0, 0.45, 0.2), twilight * 0.55);
+  float intensity = (rim * (0.32 + 0.5 * rayleigh) + halo * 0.8)
+                  * (0.12 + 0.9 * day) * uDensity;
+  vec3 rgb = grade(scatter * intensity * 1.15, 1.0);
+  fragColor = vec4(rgb, clamp(intensity * 0.85, 0.0, 0.85));
 }`;
 
 export const RING_VS = /* glsl */ `#version 300 es
@@ -491,6 +632,7 @@ void main() {
 export const RING_FS = /* glsl */ `#version 300 es
 precision highp float;
 ${NOISE}
+${PBR}
 ${MOON_SHADE}
 in float vRad;
 in vec3 vWorld;
@@ -535,7 +677,8 @@ void main() {
   for (int mi = 0; mi < 3; mi++) {
     light *= moonShadow(vWorld, uSunDir, uMoons[mi], uMoonRad[mi]);
   }
-  fragColor = vec4(uColor * light, alpha * uOpacity);
+  vec3 ringCol = toLinear(uColor) * light * 1.35;
+  fragColor = vec4(grade(ringCol, 1.0), alpha * uOpacity);
 }`;
 
 export const STAR_VS = /* glsl */ `#version 300 es

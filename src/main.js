@@ -52,6 +52,13 @@ canvas.addEventListener('webglcontextlost', (e) => {
   showFallback('lost');
 });
 
+// A restored context has lost every GPU resource (programs, buffers,
+// textures); rebuilding them in place is a full renderer re-init, so reload
+// the seed-coded URL, which puts the exact same world back on screen.
+canvas.addEventListener('webglcontextrestored', () => {
+  location.reload();
+});
+
 // A styled page in the visitor's own language, with one way forward. The seed
 // lives in the URL, so a reload puts the world back exactly where it was.
 function showFallback(kind) {
@@ -834,6 +841,12 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => {
   renderer.resize();
 });
+
+// Mobile URL bars and the on-screen keyboard move the layout viewport without
+// always firing a usable window resize; visualViewport reports the real size.
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => renderer.resize());
+}
 
 /* ----------------------------------------------------------------- bootstrap */
 
