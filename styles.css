@@ -192,6 +192,20 @@ body { overflow: hidden; }
 
 .panel-handle { display: none; }
 
+.seed-actions { display: flex; align-items: center; gap: 8px; }
+
+/* Desktop collapse: the panel slides off the left edge and the FAB brings it
+   back. Gated above the mobile breakpoint, where the bottom sheet owns the
+   same gesture and the FAB. */
+@media (min-width: 901px) {
+  .panel.collapsed {
+    opacity: 0;
+    transform: translateX(calc(-100% - 44px));
+    pointer-events: none;
+  }
+  body.panel-collapsed #fab-panel { display: grid; }
+}
+
 /* Keyboard users get a ring everywhere; the pointer crowd never sees it. */
 button:focus-visible,
 input[type="range"]:focus-visible,
@@ -672,6 +686,7 @@ input[type="range"]::-moz-range-thumb {
   /* Share is the one action a phone visitor needs before scrolling anywhere. */
   .top-actions #btn-share { display: inline-flex; padding: 7px 12px; font-size: 12px; }
   .hint-touch { display: flex; }
+  .panel-collapse-btn { display: none; }
   .panel-lang { width: 100%; max-width: none; }
   .mobile-only { display: flex; }
   .mobile-only .btn.solid { flex: 1.3; }

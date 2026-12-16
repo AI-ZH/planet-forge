@@ -161,7 +161,7 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 
 ## Honest limitations
 
-- The ocean is a smooth shell: no waves, no bathymetry.
+- The ocean has analytical wind ripples for its specular response, but no geometry waves, foam or bathymetry.
 - Gas giants are still a single shell: storms drift and dissolve, but they never merge or tear apart.
 - Moons are drawn on circular orbits: no eccentricity, no resonance, no real N-body gravity — the periods follow Kepler's law but the bodies do not perturb each other.
 - City lights are decorative — nothing is actually simulated.
@@ -176,8 +176,12 @@ Adding a language is one object in [`src/i18n.js`](src/i18n.js) — pull request
 - [ ] Screenshot mode with a subtle depth-of-field pass
 - [x] More world types — gas giants without a surface, molten and airless worlds (v1.1)
 - [x] `prefers-reduced-motion` starts the world still (v1.14)
+- [x] Linear-light pipeline with ACES tone mapping, GGX ocean glint and Oren–Nayar ground (v1.15)
+- [x] Collapsible dock on narrow desktop windows and a reworked phone bottom sheet (v1.15)
 
 ## Changelog
+
+**1.15** — the light finally behaves. Shading used to multiply sRGB colour values directly and clip at 1, so bright seas blew out while night sides turned muddy; the renderer now decodes palette and vertex colours to linear light, shades in that space, and rolls the HDR result through an ACES filmic curve before encoding back to the display. The ocean stopped being one painted highlight: a two-octave wind field perturbs its normals and the glint is a GGX microfacet BRDF with Schlick Fresnel and Smith geometric shadowing — broad and rough on high-wave worlds, tight and mirror-like on calm ones. Land replaces perfect Lambert diffuse with Oren–Nayar, so dusty highlands and gas decks broaden and flatten the terminator the way rough surfaces do, and the bump derivative is normalised by its sample step so zooming no longer changes the apparent relief. The limb gets a wavelength-shaped Rayleigh-ish rim with a warm twilight band instead of a plain power curve, clouds pick up a Henyey–Greenstein forward-scattering lobe, and rings, city lights and lava pass through the same grade. Stability and small screens: a lost GL context now offers recovery instead of a frozen frame, the canvas follows the mobile visual viewport, the phone sheet tracks the finger with throw-to-close and a sticky grip, a first-touch hint explains drag and pinch, and Share stays reachable on phones. On tablet-width desktop windows the dock collapses to a floating button — and starts collapsed on first visit in the tight 901–1100 px band — while the framing eases aside when it opens; the preference is remembered.
 
 **1.14** — the moons are yours now, and they behave. A new Moons panel sets the count (0–3, or leave it to the seed) and edits each satellite's diameter, orbit and family — cratered rock, bright ice veined with lineae, sulphur-yellow volcanic, or near-black carbonaceous rubble. The physics caught up with the looks: orbital speed follows Kepler's third law (T² ∝ a³) instead of a random number, so a close moon genuinely laps a distant one; moons inside the locking radius hold one face to the planet while far ones spin free; and an orbit pushed into the Roche zone gets a warning that tides would shred it. A total eclipse now reads as a blood moon — sunlight refracted through the planet's atmosphere bends into the umbra and lights the moon copper — and an airless world, having no air to refract, gets only darkness. The panel prints real units (Ø km, a in planet radii, T in hours for an Earth-mass primary). Share links finally carry the whole recipe: moon count and per-moon settings, layer toggles and detail level all survive a reload, and `prefers-reduced-motion` starts the world still. Also fixed a quiet bug where an invisible moon still cast a shadow.
 
