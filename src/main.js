@@ -892,6 +892,50 @@ const sheet = { id: null, active: false, mode: null, startX: 0, startY: 0, start
 let sheetExpanded = false;
 let swallowClickUntil = 0;
 
+/* ---- desktop dock collapse --------------------------------------------------
+   In the 901–1100 px band the 296 px dock covers roughly a third of the globe.
+   It slides away and the FAB recalls it; the choice persists. A first visit in
+   that band starts collapsed, consistent with the phone sheet being closed.
+---------------------------------------------------------------------------- */
+const PANEL_COLLAPSE_KEY = 'planet-forge:panel-collapsed';
+const tightDesktopQuery = window.matchMedia('(min-width: 901px) and (max-width: 1100px)');
+let panelCollapsed = (() => {
+  try {
+    const saved = localStorage.getItem(PANEL_COLLAPSE_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch (_) { /* storage unavailable: use the viewport default */ }
+  return tightDesktopQuery.matches;
+})();
+
+function syncDesktopDock() {
+  const desktop = !narrowQuery.matches;
+  const collapsed = desktop && panelCollapsed;
+  panel.classList.toggle('collapsed', collapsed);
+  document.body.classList.toggle('panel-collapsed', collapsed);
+  if (desktop) {
+    fabPanel.setAttribute('aria-expanded', String(!panelCollapsed));
+    // Only the tight band reframes around the dock; wide screens have room.
+    renderer.panelInsetTarget = (!panelCollapsed && tightDesktopQuery.matches) ? 1 : 0;
+  } else {
+    renderer.panelInsetTarget = 0;
+  }
+}
+
+function setDesktopCollapsed(v) {
+  panelCollapsed = !!v;
+  try { localStorage.setItem(PANEL_COLLAPSE_KEY, panelCollapsed ? '1' : '0'); } catch (_) {}
+  syncDesktopDock();
+}
+
+$('#btn-panel-collapse').addEventListener('click', () => setDesktopCollapsed(true));
+if (tightDesktopQuery.addEventListener) {
+  tightDesktopQuery.addEventListener('change', syncDesktopDock);
+} else if (tightDesktopQuery.addListener) {
+  tightDesktopQuery.addListener(syncDesktopDock);
+}
+syncDesktopDock();
+
 const viewH = () => window.innerHeight || document.documentElement.clientHeight;
 const snapHeight = (full) => Math.round(viewH() * (full ? SHEET_FULL : SHEET_HALF));
 // Read the inline height first: it is what the finger produced, while the
@@ -999,6 +1043,8 @@ panel.addEventListener('click', (e) => {
 }, true);
 
 $('#fab-panel').addEventListener('click', () => {
+  // Above the phone breakpoint the same FAB recalls the collapsed desktop dock.
+  if (!narrowQuery.matches) { setDesktopCollapsed(false); return; }
   if (panel.classList.contains('open')) closeSheet(); else openSheet(false);
 });
 $('#panel-handle').addEventListener('click', () => {
@@ -1008,6 +1054,7 @@ $('#panel-handle').addEventListener('click', () => {
   applySheetHeight();
 });
 window.addEventListener('resize', () => {
+  syncDesktopDock();
   if (!narrowQuery.matches || !panel.classList.contains('open')) {
     panel.style.height = '';
     panel.style.maxHeight = '';
@@ -1020,6 +1067,7 @@ window.addEventListener('resize', () => {
 narrowQuery.addEventListener('change', () => {
   if (!narrowQuery.matches) { panel.style.height = ''; panel.style.maxHeight = ''; }
   syncSheet();
+  syncDesktopDock();
 });
 panel.addEventListener('transitionend', (e) => {
   if (e.propertyName !== 'transform') return;
